@@ -111,6 +111,7 @@ export class Visual {
   private quadril!: THREE.Object3D;
   private pescoco!: THREE.Object3D;
   private ombros!: THREE.Object3D;
+  private mochila!: THREE.Object3D;
   /** placa com o numero do piloto */
   placa: THREE.Mesh;
 
@@ -120,7 +121,7 @@ export class Visual {
     // rodas: cada roda vira um grupo no eixo, para girar
     const montarRoda = (suf: string, eixo: readonly number[], grupo: THREE.Group) => {
       grupo.position.set(eixo[0], eixo[1], eixo[2]);
-      for (const id of [`pneu_${suf}`, `aro_${suf}`, `cubo_${suf}`, `disco_${suf}`, `raio_${suf}_0`, `raio_${suf}_1`, `raio_${suf}_2`]) {
+      for (const id of [`pneu_${suf}`, `aro_${suf}`, `cubo_${suf}`, `disco_${suf}`, `cassete_${suf}`, `raio_${suf}_0`, `raio_${suf}_1`, `raio_${suf}_2`]) {
         for (const o of pegarNo(b, id)) {
           o.position.sub(grupo.position);
           grupo.add(o);
@@ -133,7 +134,7 @@ export class Visual {
     montarRoda('f', EIXO_FRENTE, this.rodaF);
     this.rodaF.position.sub(this.frente.position);
     this.frente.add(this.rodaF);
-    for (const id of ['bengala_d', 'bengala_e', 'coroa_garfo', 'mesa', 'guidao', 'manopla_d', 'manopla_e']) {
+    for (const id of ['bengala_d', 'bengala_e', 'perna_d', 'perna_e', 'coroa_garfo', 'coroa_baixa', 'mesa', 'guidao', 'manopla_d', 'manopla_e', 'manete_d', 'manete_e']) {
       for (const o of pegarNo(b, id)) {
         o.position.sub(this.frente.position);
         this.frente.add(o);
@@ -187,6 +188,7 @@ export class Visual {
     this.quadril = um('quadril');
     this.pescoco = um('pescoco');
     this.ombros = um('ombros');
+    this.mochila = um('mochila');
     this.ossos = {
       braco: dois('braco'),
       antebraco: dois('antebraco'),
@@ -209,7 +211,7 @@ export class Visual {
         this.cabeca.add(o);
       }
     }
-    this.interno.add(this.tronco, this.quadril, this.pescoco, this.ombros, this.cabeca);
+    this.interno.add(this.tronco, this.quadril, this.pescoco, this.ombros, this.mochila, this.cabeca);
     for (const l of Object.values(this.ossos)) for (const o of l) this.interno.add(o);
     for (const l of Object.values(this.juntas)) for (const o of l) this.interno.add(o);
     this.piloto.position.set(0, 1, 0);
@@ -308,6 +310,10 @@ export class Visual {
     this.osso(this.tronco, quadril.clone().add(v3(0, 0.08, 0.02)), peito.clone().add(v3(0, 0.08, 0)), 0.42);
     this.quadril.position.copy(quadril);
     this.quadril.quaternion.copy(this.tronco.quaternion);
+    // mochila nas costas: segue a inclinacao do tronco, encostada nele
+    this.tC.set(0, 0, -1).applyQuaternion(this.tronco.quaternion);
+    this.mochila.position.copy(this.tronco.position).addScaledVector(this.tC, 0.145).add(v3(0, 0.03, 0));
+    this.mochila.quaternion.copy(this.tronco.quaternion);
     const ombroE = peito.clone().add(v3(0.2, 0.02, -0.02));
     this.osso(this.ombros, ombroE, peito.clone().add(v3(-0.2, 0.02, -0.02)));
     const cabecaC = peito.clone().add(v3(0, 0.27, 0.1));

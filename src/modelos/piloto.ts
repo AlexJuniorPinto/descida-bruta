@@ -26,11 +26,14 @@ export function dslPiloto() {
       luva: mat.fosco('#121316', 0.8),
       tenis: mat.borracha('#2A2D33'),
       pele: mat.fosco('#C98E68', 0.7),
+      protecao: mat.fosco('#1B1D22', 0.5),
+      mochila: mat.fosco('#2A2D33', 0.85),
+      alca: mat.fosco('#111215', 0.8),
     },
     [
       no('tronco', 'torso', 'organic_sdf', 'rounded_box', [0, 0, 0], {
-        size: [0.38, 0.52, 0.22],
-        cornerRadius: 0.09,
+        size: [0.37, 0.5, 0.22],
+        cornerRadius: 0.1,
         material: 'camisa',
         resolution: 'high',
       }),
@@ -43,7 +46,14 @@ export function dslPiloto() {
       }),
       // juntas: esfera do mesmo raio do membro, para cotovelo e joelho dobrarem sem vinco
       no('junta_braco', 'joint', 'organic_sdf', 'sphere', [0, 0, 0], { radius: 0.058, material: 'camisa' }),
-      no('junta_perna', 'joint', 'organic_sdf', 'sphere', [0, 0, 0], { radius: 0.072, material: 'calca' }),
+      // joelheira: o joelho e protecao de plastico, um pouco maior que a perna
+      no('junta_perna', 'joint', 'organic_sdf', 'ellipsoid', [0, 0, 0], { size: [0.16, 0.17, 0.17], material: 'protecao' }),
+      // mochila de hidratacao: o rig cola nas costas do tronco
+      no('mochila', 'pack', 'organic_sdf', 'rounded_box', [0, 0, 0], {
+        size: [0.24, 0.3, 0.09],
+        cornerRadius: 0.04,
+        material: 'mochila',
+      }),
       no('quadril', 'pelvis', 'organic_sdf', 'rounded_box', [0, 0, 0], {
         size: [0.34, 0.2, 0.22],
         cornerRadius: 0.08,

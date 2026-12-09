@@ -71,7 +71,7 @@ export class Corrida implements Mundo {
     public cenario: Cenario,
     public cena: THREE.Scene,
     public config: ConfigCorrida,
-    modelos: { bike: ModeloCompilado; piloto: ModeloCompilado; garrafa: ModeloCompilado }
+    modelos: { bike: ModeloCompilado; bikes: Record<string, ModeloCompilado>; piloto: ModeloCompilado; garrafa: ModeloCompilado }
   ) {
     this.particulas = new Particulas(cenario.paleta.terra, cenario.paleta.terraEscura);
     cena.add(this.particulas.obj);
@@ -80,7 +80,7 @@ export class Corrida implements Mundo {
     const todos = [config.jogador, ...(config.jogador2 ? [config.jogador2] : []), ...config.rivais];
     const nHum = config.jogador2 ? 2 : 1;
     todos.forEach((t, i) => {
-      const vis = new Visual(modelos.bike, modelos.piloto, { quadro: t.bike.cor, camisa: t.def.camisa, calca: t.def.calca, capacete: t.def.capacete }, i + 1);
+      const vis = new Visual(modelos.bikes[t.bike.id] ?? modelos.bike, modelos.piloto, { quadro: t.bike.cor, camisa: t.def.camisa, calca: t.def.calca, capacete: t.def.capacete }, i + 1);
       cena.add(vis.raiz);
       const p = new Piloto(t.def, t.bike, t.at, vis, i < nHum, i + 1);
       if (i < nHum) p.indice = i;

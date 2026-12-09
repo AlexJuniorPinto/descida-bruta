@@ -11,7 +11,7 @@ import { Corrida, type ConfigCorrida } from './jogo/corrida';
 import { atributosDe, comandosVazios, type Evento } from './jogo/piloto';
 import { IA } from './jogo/ia';
 import { BONUS_ESTRELA, chaveEstrela, desafiosDa } from './jogo/desafios';
-import { dslBike } from './modelos/bike';
+import { dslBike, ESTILOS } from './modelos/bike';
 import { dslProjetil } from './modelos/cenario';
 import { dslPiloto } from './modelos/piloto';
 import { compilarModelo, type ModeloCompilado } from './motor';
@@ -45,7 +45,7 @@ class Jogo {
   toque: Toque | null = null;
   save: Save = carregar();
   estado: Estado = 'boot';
-  modelos!: { bike: ModeloCompilado; piloto: ModeloCompilado; garrafa: ModeloCompilado };
+  modelos!: { bike: ModeloCompilado; bikes: Record<string, ModeloCompilado>; piloto: ModeloCompilado; garrafa: ModeloCompilado };
   mundo: { pista: Pista; cenario: Cenario } | null = null;
   corrida: Corrida | null = null;
   private relogio = new THREE.Clock();
@@ -135,7 +135,7 @@ class Jogo {
     this.mostrarCarregando('Montando a bike no motor relacional', 0.05);
     await this.esperarQuadro();
     const [bike, piloto, garrafa] = await Promise.all([compilarModelo(dslBike()), compilarModelo(dslPiloto()), compilarModelo(dslProjetil())]);
-    this.modelos = { bike, piloto, garrafa };
+    this.modelos = { bike, bikes: { viralata: bike }, piloto, garrafa };
     await this.carregarMundo(PISTAS[0]);
     this.esconderCarregando();
     this.titulo();
@@ -567,6 +567,14 @@ class Jogo {
     this.estado = 'carregando';
     const def = PISTAS.find((p) => p.id === pistaId)!;
     await this.carregarMundo(def);
+    // cada bike tem seu modelo; so compila as que vao correr, e o motor guarda no cache
+    const usadas = [config.jogador, config.jogador2, ...config.rivais].filter((x) => !!x).map((x) => x!.bike.id);
+    for (const id of new Set(usadas)) {
+      if (this.modelos.bikes[id] || !ESTILOS[id]) continue;
+      this.mostrarCarregando('Montando as bikes', 0.96);
+      await this.esperarQuadro();
+      this.modelos.bikes[id] = await compilarModelo(dslBike(ESTILOS[id]));
+    }
     this.mostrarCarregando('Alinhando na largada', 0.97);
     await this.esperarQuadro();
     this.corrida?.destruir();
@@ -577,6 +585,13 @@ class Jogo {
     this.resultadoMostrado = false;
     this.camera.reiniciar();
     this.camera.modo = 'perseguir';
+    // shaders das bikes e dos pilotos compilados ainda na tela de carregamento: deixados
+    // para o primeiro quadro, travavam a contagem (no celular, um engasgo de segundos)
+    try {
+      await this.renderer.compileAsync(this.cena, this.camera.cam);
+    } catch {
+      this.renderer.compile(this.cena, this.camera.cam);
+    }
     this.hud.prepararMapa(this.mundo!.pista);
     this.hud.mostrar(true);
     const dividido = !!config.jogador2;
