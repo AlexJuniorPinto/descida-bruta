@@ -592,6 +592,23 @@ export class Pista {
         if (isNaN(base[id])) base[id] = ultimo;
       }
     }
+    // fileira inteira longe da pista (alem da chegada, antes da largada) herda da fileira
+    // vizinha. Antes caia na altura da largada: com 400 m de queda, isso erguia um paredao
+    // de terra atras da chegada
+    for (let gx = 0; gx < this.nx; gx++) {
+      let ultimo = NaN;
+      for (let gz = 0; gz < this.nz; gz++) {
+        const id = gz * this.nx + gx;
+        if (!isNaN(base[id])) ultimo = base[id];
+        else if (!isNaN(ultimo)) base[id] = ultimo;
+      }
+      ultimo = NaN;
+      for (let gz = this.nz - 1; gz >= 0; gz--) {
+        const id = gz * this.nx + gx;
+        if (!isNaN(base[id])) ultimo = base[id];
+        else if (!isNaN(ultimo)) base[id] = ultimo;
+      }
+    }
     for (let id = 0; id < N; id++) if (isNaN(base[id])) base[id] = p.y[0];
 
     const alt = new Float32Array(N);

@@ -229,13 +229,20 @@ export function dslPlaca(): RelationalSceneDSL {
   ]);
 }
 
-/** torcedor simples: corpo e cabeca; o jogo pula e balanca */
+/** torcedor: corpo, cabeca e bracos para cima; o jogo pula e balanca */
 export function dslTorcedor(cor: string): RelationalSceneDSL {
   return cena(`torcedor_${cor.slice(1)}`, 'character', { roupa: mat.fosco(cor, 0.8), pele: mat.fosco('#C98E68', 0.7), calca: mat.fosco('#2B2F38', 0.8) }, [
-    no('pernas', 'limb', 'organic_sdf', 'capsule', [0, 0.45, 0], { size: [0.36, 0.9, 0.22], material: 'calca' }),
-    no('corpo', 'torso', 'organic_sdf', 'capsule', [0, 1.15, 0], { size: [0.46, 0.7, 0.28], material: 'roupa' }),
-    no('cabeca', 'head', 'organic_sdf', 'sphere', [0, 1.68, 0], { radius: 0.15, material: 'pele' }),
-    no('bracos', 'limb', 'organic_sdf', 'capsule', [0, 1.75, 0], { size: [0.9, 0.1, 0.1], rotationDeg: [0, 0, 0], material: 'roupa' }),
+    no('perna_e', 'limb', 'organic_sdf', 'capsule', [0.1, 0.46, 0], { size: [0.15, 0.92, 0.15], material: 'calca' }),
+    no('perna_d', 'limb', 'organic_sdf', 'capsule', [-0.1, 0.46, 0], { size: [0.15, 0.92, 0.15], material: 'calca' }),
+    no('corpo', 'torso', 'organic_sdf', 'capsule', [0, 1.15, 0], { size: [0.42, 0.68, 0.26], material: 'roupa' }),
+    no('pescoco', 'neck', 'organic_sdf', 'capsule', [0, 1.5, 0], { size: [0.09, 0.14, 0.09], material: 'pele' }),
+    no('cabeca', 'head', 'organic_sdf', 'sphere', [0, 1.66, 0], { radius: 0.14, material: 'pele' }),
+    // bracos erguidos em V, comemorando: saem do ombro, dobram no cotovelo e acabam na mao.
+    // Antes era uma capsula so, que o motor achatava num disco que parecia chapeu flutuando
+    tubo('braco_e', 'limb', [[0.18, 1.38, 0], [0.34, 1.6, 0.04], [0.33, 1.88, 0.06]], 0.045, 'roupa'),
+    tubo('braco_d', 'limb', [[-0.18, 1.38, 0], [-0.34, 1.6, 0.04], [-0.33, 1.88, 0.06]], 0.045, 'roupa'),
+    no('mao_e', 'hand', 'organic_sdf', 'sphere', [0.33, 1.92, 0.06], { radius: 0.055, material: 'pele' }),
+    no('mao_d', 'hand', 'organic_sdf', 'sphere', [-0.33, 1.92, 0.06], { radius: 0.055, material: 'pele' }),
   ]);
 }
 

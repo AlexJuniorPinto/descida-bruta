@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { ModeloCompilado } from '../motor';
-import { EIXO_FRENTE, EIXO_TRAS, GUIDAO, MOVIMENTO_CENTRAL, SELIM } from '../modelos/bike';
+import { EIXO_FRENTE, EIXO_TRAS, GUIDAO, MOVIMENTO_CENTRAL, PEDAL_X, PEDIVELA, SELIM } from '../modelos/bike';
 import { OSSO } from '../modelos/piloto';
+import { clamp } from '../util';
 import type { Pose } from '../dados';
 
 /**
@@ -99,12 +100,17 @@ export class Visual {
   private rodaT = new THREE.Group();
   private rodaF = new THREE.Group();
   private pedivela = new THREE.Group();
+  /** pedais: fora da pedivela, porque ficam nivelados enquanto ela gira */
+  private pedais = [new THREE.Group(), new THREE.Group()];
+  /** ombro e cotovelo de cada lado, joelho de cada lado */
+  private juntas: { ombro: THREE.Object3D[]; cotovelo: THREE.Object3D[]; joelho: THREE.Object3D[] } = { ombro: [], cotovelo: [], joelho: [] };
   private frente = new THREE.Group(); // garfo, guidao e roda da frente giram juntos
   private ossos: Record<string, THREE.Object3D[]> = {};
   private cabeca = new THREE.Group();
   private tronco!: THREE.Object3D;
   private quadril!: THREE.Object3D;
   private pescoco!: THREE.Object3D;
+  private ombros!: THREE.Object3D;
   /** placa com o numero do piloto */
   placa: THREE.Mesh;
 
@@ -134,13 +140,20 @@ export class Visual {
       }
     }
     this.pedivela.position.set(MOVIMENTO_CENTRAL[0], MOVIMENTO_CENTRAL[1], MOVIMENTO_CENTRAL[2]);
-    for (const id of ['pedivela', 'coroa']) {
+    for (const id of ['pedivela', 'pedivela_e', 'eixo_pedivela', 'coroa']) {
       for (const o of pegarNo(b, id)) {
         o.position.sub(this.pedivela.position);
         this.pedivela.add(o);
       }
     }
-    this.bike.add(b, this.rodaT, this.frente, this.pedivela);
+    ['pedal_e', 'pedal_d'].forEach((id, i) => {
+      for (const o of pegarNo(b, id)) {
+        this.pedais[i].position.copy(o.position);
+        o.position.set(0, 0, 0);
+        this.pedais[i].add(o);
+      }
+    });
+    this.bike.add(b, this.rodaT, this.frente, this.pedivela, ...this.pedais);
 
     // placa de numero na frente do guidao
     const cv = document.createElement('canvas');
@@ -173,6 +186,7 @@ export class Visual {
     this.tronco = um('tronco');
     this.quadril = um('quadril');
     this.pescoco = um('pescoco');
+    this.ombros = um('ombros');
     this.ossos = {
       braco: dois('braco'),
       antebraco: dois('antebraco'),
@@ -181,6 +195,13 @@ export class Visual {
       canela: dois('canela'),
       pe: dois('pe'),
     };
+    const juntaB = um('junta_braco');
+    const juntaP = um('junta_perna');
+    this.juntas = {
+      ombro: [juntaB, juntaB.clone(true)],
+      cotovelo: [juntaB.clone(true), juntaB.clone(true)],
+      joelho: [juntaP, juntaP.clone(true)],
+    };
     // capacete fundido + viseira: o centro da cabeca vira a origem
     for (const id of ['capacete', 'viseira']) {
       for (const o of pegarNo(p, id)) {
@@ -188,8 +209,9 @@ export class Visual {
         this.cabeca.add(o);
       }
     }
-    this.interno.add(this.tronco, this.quadril, this.pescoco, this.cabeca);
+    this.interno.add(this.tronco, this.quadril, this.pescoco, this.ombros, this.cabeca);
     for (const l of Object.values(this.ossos)) for (const o of l) this.interno.add(o);
+    for (const l of Object.values(this.juntas)) for (const o of l) this.interno.add(o);
     this.piloto.position.set(0, 1, 0);
     this.interno.position.set(0, -1, 0);
     this.piloto.add(this.interno);
@@ -208,6 +230,7 @@ export class Visual {
   private tB = new THREE.Vector3();
   private tC = new THREE.Vector3();
   private yUp = new THREE.Vector3(0, 1, 0);
+  private zFrente = new THREE.Vector3(0, 0, 1);
 
   /** poe a peca entre a e b; com 'base' (comprimento da peca), estica ate cobrir o vao */
   private osso(o: THREE.Object3D, a: V, b: V, base = 0) {
@@ -222,10 +245,17 @@ export class Visual {
   private pivoBike = new THREE.Vector3(0, 0.85, 0);
   private qBike = new THREE.Quaternion();
 
-  /** dois ossos de A ate T, dobrando para o lado de 'dica' */
+  /**
+   * dois ossos de A ate T, dobrando para o lado de 'dica'. Alvo um pouco longe demais
+   * (pose de manobra, bike girada) estica os dois ossos ate 18% em vez de soltar a mao do
+   * guidao ou o pe do pedal: membro esticado le como esforco, mao no ar le como defeito.
+   */
   private ik(a: V, t: V, l1: number, l2: number, dica: V, saidaJunta: V) {
     const d0 = this.tB.copy(t).sub(a);
     let d = d0.length();
+    const estica = clamp((d / (l1 + l2 - 0.002)), 1, 1.18);
+    l1 *= estica;
+    l2 *= estica;
     const max = l1 + l2 - 0.002;
     if (d > max) {
       d0.multiplyScalar(max / d);
@@ -259,6 +289,12 @@ export class Visual {
     this.bike.updateMatrix();
     this.bm.copy(this.bike.matrix);
 
+    const [pe0, pe1] = this.pedais;
+    const ang0 = e.pedalAng;
+    // rotacao da pedivela em torno de +X: o pe de baixo vai para tras, que e pedalar para frente
+    pe0.position.set(PEDAL_X, MOVIMENTO_CENTRAL[1] - Math.cos(ang0) * PEDIVELA, MOVIMENTO_CENTRAL[2] - Math.sin(ang0) * PEDIVELA);
+    pe1.position.set(-PEDAL_X, MOVIMENTO_CENTRAL[1] + Math.cos(ang0) * PEDIVELA, MOVIMENTO_CENTRAL[2] + Math.sin(ang0) * PEDIVELA);
+
     const agacha = e.compressao * 0.22 + (e.agachado ?? 0) * 0.16;
     const balanco = e.pedalando ? Math.sin(e.pedalAng * 2) * 0.03 : 0;
     const quadril = v3(0, 1.0 - agacha + balanco, -0.22);
@@ -272,6 +308,8 @@ export class Visual {
     this.osso(this.tronco, quadril.clone().add(v3(0, 0.08, 0.02)), peito.clone().add(v3(0, 0.08, 0)), 0.42);
     this.quadril.position.copy(quadril);
     this.quadril.quaternion.copy(this.tronco.quaternion);
+    const ombroE = peito.clone().add(v3(0.2, 0.02, -0.02));
+    this.osso(this.ombros, ombroE, peito.clone().add(v3(-0.2, 0.02, -0.02)));
     const cabecaC = peito.clone().add(v3(0, 0.27, 0.1));
     this.osso(this.pescoco, peito.clone().add(v3(0, 0.12, 0.03)), cabecaC, 0.16);
     this.cabeca.position.copy(cabecaC);
@@ -281,9 +319,9 @@ export class Visual {
       const sx = lado === 0 ? 1 : -1;
       // ---- perna ----
       const ang = e.pedalAng + (lado === 0 ? 0 : Math.PI);
-      const pedal = v3(sx * 0.12, MOVIMENTO_CENTRAL[1] - Math.cos(ang) * 0.17, MOVIMENTO_CENTRAL[2] + Math.sin(ang) * 0.17);
+      const pedal = this.pedais[lado].position.clone().add(v3(-sx * 0.02, 0.055, 0.03));
       pedal.applyMatrix4(this.bm);
-      let pe = pedal.add(v3(0, 0.05, 0));
+      let pe = pedal;
       const peAlvo = alv?.pe[lado];
       if (peAlvo) pe = pe.lerp(peAlvo, w);
       if (e.chute && e.socoLado === lado && e.socoFase >= 0) {
@@ -293,8 +331,9 @@ export class Visual {
       const anca = quadril.clone().add(v3(sx * 0.1, -0.04, 0));
       const joelho = new THREE.Vector3();
       this.ik(anca, pe, OSSO.coxa, OSSO.canela, v3(sx * 0.25, 0.2, 1), joelho);
-      this.osso(this.ossos.coxa[lado], anca, joelho);
-      this.osso(this.ossos.canela[lado], joelho, pe);
+      this.osso(this.ossos.coxa[lado], anca, joelho, OSSO.coxa);
+      this.osso(this.ossos.canela[lado], joelho, pe, OSSO.canela);
+      this.juntas.joelho[lado].position.copy(joelho);
       const pez = this.ossos.pe[lado];
       pez.position.copy(pe).add(v3(0, -0.03, 0.04));
       pez.quaternion.identity();
@@ -313,9 +352,14 @@ export class Visual {
       const ombro = peito.clone().add(v3(sx * 0.2, 0.02, -0.02));
       const cotovelo = new THREE.Vector3();
       this.ik(ombro, mao, OSSO.braco, OSSO.antebraco, v3(sx * 0.8, 0.1, -0.6), cotovelo);
-      this.osso(this.ossos.braco[lado], ombro, cotovelo);
-      this.osso(this.ossos.antebraco[lado], cotovelo, mao);
-      this.ossos.mao[lado].position.copy(mao);
+      this.osso(this.ossos.braco[lado], ombro, cotovelo, OSSO.braco);
+      this.osso(this.ossos.antebraco[lado], cotovelo, mao, OSSO.antebraco);
+      this.juntas.ombro[lado].position.copy(ombro);
+      this.juntas.cotovelo[lado].position.copy(cotovelo);
+      // a luva segue o antebraco: fechada na manopla, nao uma bola solta no fim do braco
+      const luva = this.ossos.mao[lado];
+      luva.position.copy(mao);
+      luva.quaternion.setFromUnitVectors(this.zFrente, this.tA.copy(mao).sub(cotovelo).normalize());
     }
   }
 

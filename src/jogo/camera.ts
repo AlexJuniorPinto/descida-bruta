@@ -76,8 +76,8 @@ export class CameraJogo {
     const alvo = p.estado === 'caido' ? p.visual.piloto.getWorldPosition(new THREE.Vector3()) : p.pos;
     // salto grande: a camera abre e sobe para mostrar a altura
     const voo = !p.noChao && p.estado !== 'caido' ? clamp((p.tempoAr - 0.3) * 2.2, 0, 1.6) : 0;
-    const dist = 4.6 + clamp(vel / 22, 0, 1) * 1.2 + voo;
-    const alt = 1.9 + clamp(vel / 22, 0, 1) * 0.3 + voo * 0.7;
+    const dist = 4.4 + clamp(vel / 28, 0, 1) * 1.4 + voo;
+    const alt = 1.9 + clamp(vel / 28, 0, 1) * 0.35 + voo * 0.7;
     const desejado = new THREE.Vector3(alvo.x - f.x * dist, alvo.y + alt, alvo.z - f.z * dist);
     // nao entra no chao
     const hc = pista.consultar(desejado.x, desejado.z, this.dica).h + 0.8;
@@ -102,9 +102,14 @@ export class CameraJogo {
       this.tremor = Math.max(0, this.tremor - dt * 2.5);
     }
     // tremidinha constante em velocidade alta: a camera tambem sente o cascalho
-    if (p.noChao && vel > 12) this.cam.position.y += (Math.random() - 0.5) * 0.015 * (vel - 12) * 0.3;
+    if (p.noChao && vel > 12) {
+      const t = 0.0055 * (vel - 12);
+      this.cam.position.y += (Math.random() - 0.5) * t;
+      this.cam.position.x += (Math.random() - 0.5) * t * 0.6;
+    }
     this.cam.lookAt(this.olhar);
-    const fovAlvo = 66 + clamp(vel / 26, 0, 1.2) * 16 + (turbo ? 10 : 0);
+    // o campo abre com a velocidade: e o que faz 80 km/h parecerem 80
+    const fovAlvo = 64 + clamp((vel - 6) / 24, 0, 1.15) * 22 + (turbo ? 10 : 0);
     this.fov = aproxima(this.fov, fovAlvo, 3, dt);
     this.cam.fov = this.fov;
     this.cam.updateProjectionMatrix();

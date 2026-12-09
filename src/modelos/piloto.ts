@@ -34,6 +34,16 @@ export function dslPiloto() {
         material: 'camisa',
         resolution: 'high',
       }),
+      // ombros: capsula que o rig deita de um ombro ao outro; sem ela o braco saia da quina
+      // de uma caixa. Nao e uniao suave com o tronco porque a uniao do motor ignora a
+      // rotacao da capsula e o peito virava uma coluna por cima da cabeca
+      no('ombros', 'torso', 'organic_sdf', 'capsule', [0, 0, 0], {
+        size: [0.15, 0.44, 0.15],
+        material: 'camisa',
+      }),
+      // juntas: esfera do mesmo raio do membro, para cotovelo e joelho dobrarem sem vinco
+      no('junta_braco', 'joint', 'organic_sdf', 'sphere', [0, 0, 0], { radius: 0.058, material: 'camisa' }),
+      no('junta_perna', 'joint', 'organic_sdf', 'sphere', [0, 0, 0], { radius: 0.072, material: 'calca' }),
       no('quadril', 'pelvis', 'organic_sdf', 'rounded_box', [0, 0, 0], {
         size: [0.34, 0.2, 0.22],
         cornerRadius: 0.08,
@@ -47,7 +57,8 @@ export function dslPiloto() {
         size: [0.095, 0.34, 0.095],
         material: 'camisa',
       }),
-      no('mao', 'hand', 'organic_sdf', 'sphere', [0, 0, 0], { radius: 0.055, material: 'luva' }),
+      // luva: mao fechada na manopla, mais comprida que larga
+      no('mao', 'hand', 'organic_sdf', 'ellipsoid', [0, 0, 0], { size: [0.11, 0.1, 0.13], material: 'luva' }),
       no('coxa', 'limb', 'organic_sdf', 'capsule', [0, 0, 0], {
         size: [0.15, 0.5, 0.15],
         material: 'calca',
@@ -77,10 +88,10 @@ export function dslPiloto() {
         material: 'capacete',
         operation: { type: 'smooth_union', target: 'capacete', smoothK: 0.05 },
       }),
-      no('pala', 'head', 'organic_sdf', 'rounded_box', [0, 1.13, 0.15], {
-        size: [0.2, 0.02, 0.12],
-        cornerRadius: 0.008,
-        rotationDeg: [-14, 0, 0],
+      no('pala', 'head', 'organic_sdf', 'rounded_box', [0, 1.09, 0.14], {
+        size: [0.22, 0.035, 0.12],
+        cornerRadius: 0.014,
+        rotationDeg: [-18, 0, 0],
         material: 'capacete',
         operation: { type: 'smooth_union', target: 'capacete', smoothK: 0.03 },
       }),

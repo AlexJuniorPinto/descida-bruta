@@ -14,6 +14,16 @@ importado direto da pasta dele, sem cópia.
 Dê dois cliques em `jogar.bat`. Na primeira vez ele instala as dependências (do motor e do
 jogo), compila e abre `http://localhost:4173` no navegador.
 
+### No celular
+
+O `jogar.bat` também serve o jogo na rede local. Com o celular no mesmo Wi-Fi do
+computador, abra no navegador do celular o endereço `Network` que aparece no terminal (algo
+como `http://192.168.x.x:4173`). Na primeira vez o Windows pode pedir para liberar o Node no
+firewall: libere para redes privadas. O computador precisa ficar ligado com o terminal aberto.
+
+Jogue com o celular deitado. "Toque para começar" põe a tela cheia no Android; no iPhone,
+"Compartilhar → Adicionar à Tela de Início" abre o jogo sem a barra do navegador.
+
 Pelo terminal:
 
 ```bash
@@ -42,6 +52,13 @@ zod e o three-bvh-csg vêm de lá).
 | Giro / mortal no ar | A D / W S | analógico |
 | Voo do Condor (adrenalina cheia) | J+K+L+I | os quatro gatilhos |
 | Pausa | Esc | Start |
+
+No **celular**, o polegar esquerdo pousa em qualquer lugar da metade esquerda da tela e
+vira um analógico: para cima pedala, para baixo freia, para os lados vira, e no ar gira e dá
+mortal. Empurrar além do aro, para cima, é o sprint. O polegar direito fica com o **Pula**
+no canto, os dois socos em volta dele e a **cruz de manobras** (Mão, Pé, Can, Nac): entre
+duas pontas aperta as duas, e no miolo, as quatro. Turbo e Garrafa acendem quando dá para
+usar. A pausa fica no alto, ao lado do mapa.
 
 No **duelo** (2 jogadores, tela dividida), o jogador 2 usa as setas, Num 0 (pular),
 Num 1 e Num 3 (socos), Num 4 5 6 8 (manobras), Num Enter (turbo), Num , (garrafa) e Shift

@@ -4,7 +4,9 @@ import { Dica, Pista, type Consulta } from '../mundo/pista';
 import { anguloDif, aproxima, clamp } from '../util';
 import type { Visual } from './rig';
 
-export const G = 11.5; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
+export const G = 11.5;
+/** aceleracao lateral maxima antes de a traseira sair (m/s2); a IA planeja a curva com o mesmo */
+export const ADERENCIA = 17; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
 
 export interface Comandos {
   virar: number; // -1 esquerda .. +1 direita
@@ -370,11 +372,12 @@ export class Piloto {
     const correndo = this.estado === 'correndo';
     if (correndo && c.pedalar && !this.empinando) {
       const forte = c.sprint && this.folego > 1;
-      const teto = forte ? 21 : 15;
-      a += (forte ? 6.2 : 3.6) * at.aceleracao * clamp(1 - this.v / (teto * at.velocidade), 0, 1) + (forte ? 0.6 : 0.3);
+      const teto = forte ? 25 : 18;
+      a += (forte ? 7 : 4.2) * at.aceleracao * clamp(1 - this.v / (teto * at.velocidade), 0, 1) + (forte ? 0.6 : 0.3);
     }
-    if (this.turbo > 0) a += 11 * clamp(1 - this.v / 31, 0, 1);
-    const arrasto = (0.0062 / at.velocidade) * this.elastico;
+    if (this.turbo > 0) a += 13 * clamp(1 - this.v / 38, 0, 1);
+    // arrasto baixo: na descida ingreme a bike passa dos 80 km/h e e o freio que decide a curva
+    const arrasto = (0.0049 / at.velocidade) * this.elastico;
     a -= arrasto * this.v * Math.abs(this.v);
     a -= (0.22 + aspereza * 1.9) * Math.sign(this.v);
     if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : 8) * Math.sign(this.v);
@@ -396,7 +399,7 @@ export class Piloto {
       }
     }
     // limite de aderencia: passou, a bike sai de traseira e perde velocidade
-    const limite = 15 * grip * (derrapa ? 1.3 : 1);
+    const limite = ADERENCIA * grip * (derrapa ? 1.3 : 1);
     const lat = vAbs * Math.abs(w);
     if (lat > limite) {
       w *= limite / lat;
@@ -543,6 +546,17 @@ export class Piloto {
     // controle no ar: um pouco de direcao, muito giro
     const vh = Math.hypot(this.vel.x, this.vel.z);
     this.rumo -= c.virar * 0.35 * dt;
+    // ima da pista: rapido, o salto lancava para fora da curva que vem depois e o voo
+    // acabava na arvore. A trajetoria vira devagar para a linha da pista adiante, como
+    // o corpo de quem joga a bike no ar. No atalho nao: a trilha estreita e a escolha
+    const q0 = this.q;
+    if (q0.caminho === 0 || (q0.caminho < 0 && q0.dist < pista.def.largura * 1.6)) {
+      const meia = pista.def.largura * 0.3;
+      const alvo = pista.pontoEm(this.s + clamp(vh * 0.7, 8, 26), clamp(q0.l, -meia, meia));
+      const quer = Math.atan2(alvo.x - this.pos.x, alvo.z - this.pos.z);
+      const d = anguloDif(quer, this.rumo);
+      this.rumo += clamp(d, -1, 1) * 1.1 * dt;
+    }
     this.vel.x = Math.sin(this.rumo) * vh;
     this.vel.z = Math.cos(this.rumo) * vh;
     if (this.turbo > 0) {
@@ -657,7 +671,7 @@ export class Piloto {
     else if (erroGiro > 0.75) motivo = 'Pousou de lado';
     // nariz alto numa descida e perdoavel; nariz enterrando na subida, nao
     else if (difArf > tol + 0.7 || difArf < -(tol + 0.35)) motivo = erroArf > 2 ? 'Pousou de cabeça' : difArf < 0 ? 'Enterrou a frente' : 'Pousou de traseira';
-    else if (impacto > 15 + tol * 5) motivo = 'Despencou no seco';
+    else if (impacto > 17 + tol * 5) motivo = 'Despencou no seco';
     this.dbg = { erroArf: +erroArf.toFixed(2), erroGiro: +erroGiro.toFixed(2), impacto: +impacto.toFixed(1), incl: +inclChao.toFixed(2), arf: +this.arfagemAr.toFixed(2), mortal: +mortalFinal.toFixed(2), ar: +ar.toFixed(2), pose: +this.pesoPose.toFixed(2), s: Math.round(this.s), alt: +this.alturaMax.toFixed(1), cam: this.q.caminho, vh: +vh.toFixed(1) };
     if (motivo && this.invuln <= 0 && ar > 0.15) {
       this.cair(m, motivo);

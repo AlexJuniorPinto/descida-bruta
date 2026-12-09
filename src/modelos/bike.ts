@@ -10,6 +10,9 @@ export const RAIO_RODA = 0.37;
 export const EIXO_TRAS: V3 = [0, RAIO_RODA, -0.6];
 export const EIXO_FRENTE: V3 = [0, RAIO_RODA, 0.62];
 export const MOVIMENTO_CENTRAL: V3 = [0, 0.36, -0.04];
+/** comprimento do braco da pedivela e afastamento do pedal: o rig poe o pe exatamente ai */
+export const PEDIVELA = 0.17;
+export const PEDAL_X = 0.15;
 export const GUIDAO: V3 = [0, 1.02, 0.4];
 export const SELIM: V3 = [0, 0.86, -0.3];
 
@@ -102,17 +105,18 @@ export function dslBike() {
         material: 'aco',
       }),
       no('guidao', 'bar', 'organic_sdf', 'capsule', GUIDAO, {
-        size: [0.028, 0.78, 0.028],
+        // mais grosso que o de verdade (31,8 mm na mesa): fino assim some a 5 m de camera
+        size: [0.042, 0.78, 0.042],
         rotationDeg: [0, 0, 90],
         material: 'garfo',
       }),
-      no('manopla_d', 'grip', 'organic_sdf', 'capsule', [0.35, GUIDAO[1], GUIDAO[2]], {
-        size: [0.04, 0.12, 0.04],
+      no('manopla_d', 'grip', 'organic_sdf', 'capsule', [0.33, GUIDAO[1], GUIDAO[2]], {
+        size: [0.056, 0.13, 0.056],
         rotationDeg: [0, 0, 90],
         material: 'selim',
       }),
-      no('manopla_e', 'grip', 'organic_sdf', 'capsule', [-0.35, GUIDAO[1], GUIDAO[2]], {
-        size: [0.04, 0.12, 0.04],
+      no('manopla_e', 'grip', 'organic_sdf', 'capsule', [-0.33, GUIDAO[1], GUIDAO[2]], {
+        size: [0.056, 0.13, 0.056],
         rotationDeg: [0, 0, 90],
         material: 'selim',
       }),
@@ -130,9 +134,33 @@ export function dslBike() {
         rotationDeg: [0, 0, 90],
         material: 'aco',
       }),
-      no('pedivela', 'crank', 'organic_sdf', 'capsule', mc, {
-        size: [0.026, 0.36, 0.026],
+      // dois bracos de pedivela, um de cada lado e em sentidos opostos, como na bike de
+      // verdade; antes era uma barra so no meio do quadro e o pe pisava no ar
+      no('pedivela', 'crank', 'organic_sdf', 'capsule', [0.1, mc[1] - PEDIVELA / 2, mc[2]], {
+        size: [0.03, PEDIVELA + 0.04, 0.03],
         material: 'aco',
+      }),
+      no('pedivela_e', 'crank', 'organic_sdf', 'capsule', [-0.1, mc[1] + PEDIVELA / 2, mc[2]], {
+        size: [0.03, PEDIVELA + 0.04, 0.03],
+        material: 'aco',
+      }),
+      no('eixo_pedivela', 'crank', 'hard_surface', 'bevel_cylinder', mc, {
+        radius: 0.025,
+        height: 0.22,
+        bevelSize: 0.004,
+        rotationDeg: [0, 0, 90],
+        material: 'aco',
+      }),
+      // pedais plataforma: o rig mantem os dois nivelados enquanto a pedivela gira
+      no('pedal_e', 'pedal', 'organic_sdf', 'rounded_box', [PEDAL_X, mc[1] - PEDIVELA, mc[2]], {
+        size: [0.1, 0.025, 0.1],
+        cornerRadius: 0.01,
+        material: 'selim',
+      }),
+      no('pedal_d', 'pedal', 'organic_sdf', 'rounded_box', [-PEDAL_X, mc[1] + PEDIVELA, mc[2]], {
+        size: [0.1, 0.025, 0.1],
+        cornerRadius: 0.01,
+        material: 'selim',
       }),
     ]
   );

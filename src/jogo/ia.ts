@@ -1,7 +1,7 @@
 import { MANOBRAS } from '../dados';
 import { Dica, type Pista } from '../mundo/pista';
-import { anguloDif, clamp, rng } from '../util';
-import { G, comandosVazios, type Comandos, type Piloto } from './piloto';
+import { anguloDif, clamp, lerp, rng } from '../util';
+import { ADERENCIA, G, comandosVazios, type Comandos, type Piloto } from './piloto';
 
 /**
  * Rival que dirige com o mesmo corpo e a mesma fisica do jogador: so gera os comandos.
@@ -88,6 +88,14 @@ export class IA {
       if (ob && ob.tipo === 'kicker') {
         l = p.def.ousadia > 0.45 ? ob.lc : ob.lc + (ob.lc > 0 ? -1 : 1) * (ob.meia + 1.5);
       }
+      // rival bravo lado a lado com o jogador encosta nele para brigar: a descida e
+      // disputa corpo a corpo, nao fila indiana (so fora de salto, onde a linha manda)
+      if (this.podeBrigar && !ob && jogador.estado === 'correndo') {
+        const ds = jogador.s - p.s;
+        if (Math.abs(ds) < 7 && Math.abs(jogador.q.l - p.q.l) < 6) {
+          l = lerp(l, jogador.q.l + (p.q.l > jogador.q.l ? 1.1 : -1.1), clamp(p.def.agressividade, 0, 1) * 0.7);
+        }
+      }
       // nao fica colado atras de ninguem
       for (const o of todos) {
         if (o === p || o.estado !== 'correndo') continue;
@@ -115,7 +123,7 @@ export class IA {
     // ---- velocidade segura pela curvatura adiante ----
     let kMax = 0;
     for (let d = 4; d < 26 + v * 1.4; d += 4) kMax = Math.max(kMax, Math.abs(pista.pontoEm(p.s + d).curv));
-    const grip = 15 * p.at.aderencia * (pista.def.mundo === 'neve' ? 0.86 : 1);
+    const grip = ADERENCIA * p.at.aderencia * (pista.def.mundo === 'neve' ? 0.86 : 1);
     const vSegura = kMax > 0.002 ? Math.sqrt((grip * (0.62 + hab * 0.38)) / kMax) : 99;
     // elastico: longe na frente o ar pesa mais, longe atras pesa menos. Forte no facil,
     // quase nada no brutal; e corrida apertada ate a chegada que faz voltar
@@ -127,7 +135,7 @@ export class IA {
       else if (dif2 < -35) el = 1 - Math.min(1, (-dif2 - 35) / 120) * forca * 0.6;
     }
     p.elastico = el;
-    const teto = 30 * (0.82 + hab * 0.22);
+    const teto = 36 * (0.82 + hab * 0.22);
     c.frear = v > vSegura + 1.5 || v > teto + 1;
     c.pedalar = !c.frear && v < Math.min(vSegura, teto) - 0.5;
     c.sprint = c.pedalar && p.folego > 40 && Math.abs(c.virar) < 0.4 && v < 17;

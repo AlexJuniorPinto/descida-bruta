@@ -68,6 +68,7 @@ export class Cenario {
   /** cada bloco pode ter uma versao de longe (simplificada) que troca com a distancia */
   blocos: { obj: THREE.Object3D; cx: number; cz: number; longe?: THREE.Object3D }[] = [];
   torcidas: Torcida[] = [];
+  ceu: THREE.Mesh | null = null;
   particulas!: THREE.Points;
   private tempo = 0;
   luzesArco: THREE.Object3D[] = [];
@@ -79,6 +80,7 @@ export class Cenario {
 
   atualizar(dt: number, cam: THREE.Vector3, alvo: THREE.Vector3, cam2?: THREE.Vector3) {
     this.tempo += dt;
+    this.ceu?.position.copy(cam);
     // sombra acompanha o jogador: caixa pequena, sombra nitida
     this.sol.position.set(alvo.x + 40, alvo.y + 70, alvo.z + 25);
     this.sol.target.position.copy(alvo);
@@ -169,7 +171,10 @@ function texturaRuido(tons: number, contraste: number): THREE.CanvasTexture {
 }
 
 function ceu(p: PaletaMundo): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(1800, 32, 16);
+  // raio menor que o plano distante da camera e centro na camera (Cenario.atualizar): com a
+  // pista longa e funda, a cupula parada na largada ficava para tras e o fim do mundo
+  // aparecia como parede cinza
+  const geo = new THREE.SphereGeometry(1000, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -495,7 +500,8 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
   const r = rng(def.semente * 7 + 3);
 
   aoProgresso(0.05, 'Esculpindo a montanha');
-  cen.grupo.add(ceu(p));
+  cen.ceu = ceu(p);
+  cen.grupo.add(cen.ceu);
   const hemi = new THREE.HemisphereLight(p.ambiente, p.chao, 1.25);
   cen.grupo.add(hemi);
   const sol = new THREE.DirectionalLight(p.sol, p.solForca);
@@ -532,7 +538,6 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     const cx = pista.x0 + (pista.nx * pista.cel) / 2;
     const cz = pista.z0 + (pista.nz * pista.cel) / 2;
     const raio = Math.max(pista.nx, pista.nz) * pista.cel * 0.75 + 200;
-    const yb = principal.y[Math.floor(principal.n / 2)];
     const matM = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.rocha).lerp(new THREE.Color(p.neblina), 0.35), roughness: 1, flatShading: true });
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + r() * 0.2;
@@ -547,7 +552,25 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       }
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, matM);
-      m.position.set(cx + Math.cos(a) * raio, yb + alt / 2 - 120, cz + Math.sin(a) * raio);
+      // a base acompanha o trecho da pista mais perto, e a serra fica longe dele: com a
+      // descida ingreme, a altura do meio da pista punha um paredao na frente da chegada
+      let mx = cx + Math.cos(a) * raio;
+      let mz = cz + Math.sin(a) * raio;
+      let perto = 0;
+      for (let passo = 0; passo < 12; passo++) {
+        let dMin = Infinity;
+        for (let k = 0; k < principal.n; k += 8) {
+          const d = Math.hypot(principal.x[k] - mx, principal.z[k] - mz);
+          if (d < dMin) {
+            dMin = d;
+            perto = k;
+          }
+        }
+        if (dMin > 420) break;
+        mx += Math.cos(a) * 80;
+        mz += Math.sin(a) * 80;
+      }
+      m.position.set(mx, principal.y[perto] + alt / 2 - 140, mz);
       cen.grupo.add(m);
     }
   }
@@ -872,7 +895,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       // torcedor e pequeno e visto de passagem: uma malha simplificada, com a cor de cada
       // peca no vertice, vira uma unica chamada de desenho por cor de camisa
       const geos = achatarModelo(mod.raiz).map((pt) => {
-        const g = decimar(pt.geo, 0.06);
+        const g = decimar(pt.geo, 0.04);
         const cor = (pt.mat as THREE.MeshStandardMaterial).color;
         const n = g.attributes.position.count;
         const c = new Float32Array(n * 3);
