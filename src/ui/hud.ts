@@ -30,6 +30,7 @@ export class Hud {
   private turbo = el('div', 'turbo');
   private feed = el('div', 'feed');
   private ajuda = el('div', 'ajuda');
+  private desafios = el('div', 'desafios');
   private mapaFundo: HTMLCanvasElement | null = null;
   private mapaEscala = { x0: 0, z0: 0, k: 1, ox: 0, oz: 0 };
   private ultimaLista = '';
@@ -55,7 +56,7 @@ export class Hud {
     this.mapa.width = 420;
     this.mapa.height = 420;
     this.combo.innerHTML = '<div class="mult"></div><div class="pts"></div><div class="janela"><div></div></div><div class="nomes"></div>';
-    this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda);
+    this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda, this.desafios);
     window.addEventListener('resize', () => this.redimensionar());
     this.redimensionar();
   }
@@ -200,6 +201,16 @@ export class Hud {
       this.tempoAjuda -= dt;
       if (this.tempoAjuda <= 0) this.ajuda.style.opacity = '0';
     }
+  }
+
+  /** painel de desafios: aparece na contagem e some depois da largada */
+  atualizarDesafios(c: Corrida, estrelas: string[], chave: (id: string) => string) {
+    const mostrar = c.fase === 'contagem' || c.tempo < 3.5;
+    this.desafios.style.opacity = mostrar ? '1' : '0';
+    if (!mostrar) return;
+    this.desafios.innerHTML = `<div class="rotulo">Desafios desta pista</div>` + c.desafios
+      .map((d) => `<div class="${estrelas.includes(chave(d.id)) ? 'feito' : ''}"><span class="estrela">★</span>${d.texto}</div>`)
+      .join('');
   }
 
   /** texto que pula no meio da tela */

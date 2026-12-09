@@ -10,6 +10,7 @@ import { CameraJogo } from './jogo/camera';
 import { Corrida, type ConfigCorrida } from './jogo/corrida';
 import { atributosDe, comandosVazios, type Evento } from './jogo/piloto';
 import { IA } from './jogo/ia';
+import { BONUS_ESTRELA, chaveEstrela, desafiosDa } from './jogo/desafios';
 import { dslBike } from './modelos/bike';
 import { dslProjetil } from './modelos/cenario';
 import { dslPiloto } from './modelos/piloto';
@@ -196,6 +197,7 @@ class Jogo {
     this.camera.atualizar(dtReal, j, m.pista, j.turbo > 0);
     m.cenario.atualizar(dt, this.camera.cam.position, j.pos);
     this.hud.atualizar(dtReal, c);
+    this.hud.atualizarDesafios(c, this.save.estrelas, (id) => chaveEstrela(c.pista.def.id, c.config.modo, id));
     // torcida: perto dos saltos e da chegada
     const ob = m.pista.obstaculoEm(j.s);
     const torcida = (ob && ob.tipo !== 'pedras' && ob.tipo !== 'lombadas' ? 1 : 0) + (m.pista.sChegada - j.s < 60 ? 1 : 0);
@@ -402,6 +404,8 @@ class Jogo {
     this.corrida?.destruir();
     this.corrida = new Corrida(this.mundo!.pista, this.mundo!.cenario, this.cena, config, this.modelos);
     this.ultimaConfig = { config, pista: pistaId };
+    const fant = this.save.fantasmas[pistaId];
+    if (config.modo === 'relogio' && fant) this.corrida.ligarFantasma(fant.pts, this.modelos);
     this.resultadoMostrado = false;
     this.camera.reiniciar();
     this.camera.modo = 'perseguir';
@@ -431,6 +435,7 @@ class Jogo {
     audio.ligarMusica(false);
     this.menu.mostrar(
       `<div class="tela centro"><div class="rotulo">Pausa</div><h1 class="titulo-jogo" style="font-size:96px">Respira</h1>
+      <div class="cartao" style="margin-top:16px;text-align:left;min-width:420px"><div class="rotulo">Desafios</div>${this.corrida!.desafios.map((d) => `<div style="padding:3px 0">${this.save.estrelas.includes(chaveEstrela(this.corrida!.pista.def.id, this.corrida!.config.modo, d.id)) ? '<span class="estrelas">★</span>' : '<span class="estrelas"><span class="apagada">★</span></span>'} ${d.texto} <span style="color:var(--apagado)">(${d.progresso(this.corrida!)})</span></div>`).join('')}</div>
       <div class="menu">
         <button class="botao" data-acao="continuar">Continuar</button>
         <button class="botao" data-acao="reiniciar">Reiniciar corrida</button>
@@ -533,6 +538,22 @@ class Jogo {
           <table class="tabela">${tab.map(([id, pts], i) => `<tr class="${id === j.def.id ? 'voce' : ''}"><td>${i + 1}.</td><td>${id === j.def.id ? j.def.nome : PILOTOS.find((p) => p.id === id)?.nome}</td><td class="num">${pts} pts</td></tr>`).join('')}</table></div>`;
       }
     }
+    // desafios: estrela nova paga bonus uma vez
+    const desafiosHtml = c.desafios
+      .map((d) => {
+        const k = chaveEstrela(c.pista.def.id, modo, d.id);
+        const ok = isFinite(tempoJ) && d.cumprido(c, pos);
+        const tinha = s.estrelas.includes(k);
+        if (ok && !tinha) {
+          s.estrelas.push(k);
+          linhas.push([`Desafio: ${d.texto}`, BONUS_ESTRELA]);
+        }
+        return `<div style="padding:4px 0"><span class="estrelas">${ok || tinha ? '★' : '<span class="apagada">★</span>'}</span> ${d.texto}${ok && !tinha ? ' <span class="selo ouro">Nova</span>' : ''}</div>`;
+      })
+      .join('');
+    if (modo === 'relogio' && novoRecorde && c.gravacao.length > 20) {
+      s.fantasmas[c.pista.def.id] = { tempo: tempoJ, pts: c.gravacao };
+    }
     const total = linhas.reduce((a, l) => a + l[1], 0);
     s.dinheiro += total;
     salvar(s);
@@ -554,6 +575,7 @@ class Jogo {
             ${linhas.map(([n, v]) => `<span>${n}</span><span class="num">R$ ${formatarNumero(v)}</span>`).join('')}
             <span class="total">Total</span><span class="num total">R$ ${formatarNumero(total)}</span></div>
             <div style="margin-top:10px">Saldo: <span class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</span></div></div>
+          <div class="cartao" style="margin-top:12px"><div class="rotulo" style="margin-bottom:4px">Desafios</div>${desafiosHtml}</div>
           <div class="menu" style="margin-top:14px">
             ${temProxima ? '<button class="botao" data-acao="proxima">Próxima etapa</button>' : ''}
             ${modo !== 'carreira' ? '<button class="botao" data-acao="repetir">Correr de novo</button>' : ''}
@@ -605,7 +627,7 @@ class Jogo {
           <button class="botao" data-acao="ajuda">Como jogar</button>
           <button class="botao" data-acao="opcoes">Opções</button>
         </div>
-        <div style="position:absolute;top:5vh;right:5vw;text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div></div>
+        <div style="position:absolute;top:5vh;right:5vw;text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div><div class="rotulo" style="margin-top:10px">Estrelas</div><div class="estrelas" style="font-size:24px">★ ${s.estrelas.length} / ${PISTAS.length * 6}</div></div>
         <div class="dica-teclas"><b>↑</b><b>↓</b> escolher &nbsp; <b>Enter</b> confirmar &nbsp; <b>Esc</b> voltar</div>
       </div>`,
       {
@@ -711,7 +733,8 @@ class Jogo {
       const liberada = s.pistasVistas.includes(p.id);
       const rec = s.recordes[p.id];
       acoes[`p_${p.id}`] = () => (modo === 'rapida' ? this.escolherDificuldade(p) : this.correrRelogio(p));
-      return `<button class="botao" data-acao="p_${p.id}" ${liberada ? '' : 'disabled'}>${p.nome} <small>${liberada ? `${p.subtitulo} · ${'★'.repeat(p.dificuldade)}${rec && isFinite(rec.tempo) ? ` · recorde ${formatarTempo(rec.tempo)}` : ''}` : 'Avance na carreira para liberar'}</small></button>`;
+      const est = desafiosDa(p, modo).map((d) => (s.estrelas.includes(chaveEstrela(p.id, modo, d.id)) ? '★' : '<span class="apagada">★</span>')).join('');
+      return `<button class="botao" data-acao="p_${p.id}" ${liberada ? '' : 'disabled'}>${p.nome} <span class="estrelas">${est}</span> <small>${liberada ? `${p.subtitulo} · ${'★'.repeat(p.dificuldade)}${rec && isFinite(rec.tempo) ? ` · recorde ${formatarTempo(rec.tempo)}` : ''}` : 'Avance na carreira para liberar'}</small></button>`;
     }).join('');
     this.menu.mostrar(
       `<div class="tela"><div class="rotulo">${modo === 'rapida' ? 'Corrida rápida' : 'Contra o relógio'}</div><h1 class="titulo-jogo" style="font-size:80px">Escolha a serra</h1>

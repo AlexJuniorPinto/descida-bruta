@@ -105,6 +105,7 @@ export class Piloto {
   motivoQueda = '';
   quedas = 0;
   derrubadas = 0;
+  usouAtalho = false;
 
   // ar e manobras
   tempoAr = 0;
@@ -434,6 +435,7 @@ export class Piloto {
     this.vel.set(Math.sin(this.rumo) * this.v * cosA, vyImpl, Math.cos(this.rumo) * this.v * cosA);
     this.q = q2;
     this.s = q2.s;
+    if (q2.caminho > 0) this.usouAtalho = true;
     if (this.q.caminho === 0 || this.q.caminho < 0) this.sMax = Math.max(this.sMax, this.s);
     else this.sMax = Math.max(this.sMax, this.s);
 

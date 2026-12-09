@@ -136,6 +136,12 @@ table.tabela td.num { font-variant-numeric: tabular-nums; text-align: right; }
 #hud .feed div { background: rgba(0,0,0,0.45); padding: 4px 10px; border-left: 3px solid var(--amarelo); animation: some 4s forwards; }
 @keyframes some { 0% { opacity: 0; transform: translateX(-10px); } 6% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
 #hud .ajuda { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; color: var(--apagado); text-align: center; background: rgba(0,0,0,0.4); padding: 6px 14px; border-radius: 6px; }
+#hud .desafios { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(0,0,0,0.55); padding: 12px 20px; border-radius: 8px; font-size: 18px; transition: opacity 0.6s; min-width: 380px; }
+#hud .desafios div { padding: 3px 0; }
+#hud .desafios .estrela { color: rgba(255,255,255,0.3); margin-right: 10px; }
+#hud .desafios .feito .estrela { color: var(--amarelo); }
+.estrelas { color: var(--amarelo); letter-spacing: 2px; }
+.estrelas .apagada { color: rgba(255,255,255,0.25); }
 #hud .ajuda b { color: var(--texto); background: rgba(255,255,255,0.14); padding: 1px 6px; border-radius: 3px; }
 
 .resultado-topo { display: flex; align-items: baseline; gap: 24px; }

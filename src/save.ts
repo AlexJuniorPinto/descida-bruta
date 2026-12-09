@@ -20,6 +20,10 @@ export interface Save {
   pilotosLiberados: string[];
   pilotoAtual: string;
   carreira: CarreiraAtual | null;
+  /** desafios cumpridos: 'pista:modo:id' */
+  estrelas: string[];
+  /** melhor descida no contra o relogio, amostrada a cada 0,1 s: x, y, z, rumo, arfagem */
+  fantasmas: Record<string, { tempo: number; pts: number[] }>;
   opcoes: { musica: number; efeitos: number; sombras: boolean; resolucao: number; dificuldade: number };
   estatisticas: { corridas: number; vitorias: number; derrubadas: number; quedas: number; maiorCombo: number; maiorAr: number };
 }
@@ -40,6 +44,8 @@ export function saveNovo(): Save {
     pilotosLiberados: ['voce'],
     pilotoAtual: 'voce',
     carreira: null,
+    estrelas: [],
+    fantasmas: {},
     opcoes: { musica: 0.55, efeitos: 0.9, sombras: true, resolucao: 1, dificuldade: 1 },
     estatisticas: { corridas: 0, vitorias: 0, derrubadas: 0, quedas: 0, maiorCombo: 0, maiorAr: 0 },
   };

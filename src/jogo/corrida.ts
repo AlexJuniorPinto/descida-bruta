@@ -8,6 +8,7 @@ import { Particulas } from './fx';
 import { IA } from './ia';
 import { comandosVazios, Piloto, type Atributos, type Comandos, type Evento, type Mundo } from './piloto';
 import { Visual } from './rig';
+import { desafiosDa, type Desafio } from './desafios';
 
 export interface ConfigCorrida {
   modo: 'carreira' | 'rapida' | 'relogio';
@@ -49,6 +50,11 @@ export class Corrida implements Mundo {
   private projeteis: Projetil[] = [];
   foraDoPercurso = 0;
   private comandosJogador: Comandos = comandosVazios();
+  desafios: Desafio[];
+  /** gravacao desta descida (contra o relogio) e o fantasma do recorde */
+  gravacao: number[] = [];
+  private proxAmostra = 0;
+  private fantasma: { vis: Visual; pts: number[] } | null = null;
 
   constructor(
     public pista: Pista,
@@ -60,6 +66,7 @@ export class Corrida implements Mundo {
     this.particulas = new Particulas(cenario.paleta.terra, cenario.paleta.terraEscura);
     cena.add(this.particulas.obj);
     this.modeloGarrafa = modelos.garrafa;
+    this.desafios = desafiosDa(pista.def, config.modo);
     const todos = [config.jogador, ...config.rivais];
     todos.forEach((t, i) => {
       const vis = new Visual(modelos.bike, modelos.piloto, { quadro: t.bike.cor, camisa: t.def.camisa, calca: t.def.calca, capacete: t.def.capacete }, i + 1);
@@ -77,6 +84,45 @@ export class Corrida implements Mundo {
     });
   }
   private modeloGarrafa: ModeloCompilado;
+
+  /** fantasma: o mesmo corpo do motor, translucido, refazendo a melhor descida */
+  ligarFantasma(pts: number[], modelos: { bike: ModeloCompilado; piloto: ModeloCompilado }) {
+    if (pts.length < 10) return;
+    const vis = new Visual(modelos.bike, modelos.piloto, { quadro: '#9FE8FF', camisa: '#9FE8FF', calca: '#9FE8FF', capacete: '#9FE8FF' }, 0);
+    const mat = new THREE.MeshStandardMaterial({ color: '#9FE8FF', transparent: true, opacity: 0.32, depthWrite: false, emissive: '#2A6F8A' });
+    vis.raiz.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.material = mat;
+        m.castShadow = false;
+      }
+    });
+    vis.placa.visible = false;
+    this.cena.add(vis.raiz);
+    this.fantasma = { vis, pts };
+  }
+
+  private atualizarFantasma() {
+    const f = this.fantasma;
+    if (!f) return;
+    const n = f.pts.length / 5;
+    const k = Math.max(0, this.tempo) / 0.1;
+    const i = Math.min(n - 2, Math.floor(k));
+    const t = Math.min(1, k - i);
+    const a = i * 5;
+    const b = a + 5;
+    const L = (o: number) => f.pts[a + o] + (f.pts[b + o] - f.pts[a + o]) * t;
+    let dr = f.pts[b + 3] - f.pts[a + 3];
+    while (dr > Math.PI) dr -= Math.PI * 2;
+    while (dr < -Math.PI) dr += Math.PI * 2;
+    f.vis.raiz.position.set(L(0), L(1), L(2));
+    f.vis.raiz.rotation.set(0, f.pts[a + 3] + dr * t, 0);
+    f.vis.corpo.rotation.set(-L(4), 0, 0, 'YXZ');
+    const vel = i < n - 2 ? Math.hypot(f.pts[b] - f.pts[a], f.pts[b + 2] - f.pts[a + 2]) / 0.1 : 0;
+    this.rodaFantasma += (vel / 0.37) * (1 / 60);
+    f.vis.atualizar({ rodaAng: this.rodaFantasma, pedalAng: this.rodaFantasma * 0.4, pose: null, pesoPose: 0, socoLado: -1, socoFase: -1, chute: false, compressao: 0, inclinacao: 0, pedalando: false, guidaoAng: 0 });
+  }
+  private rodaFantasma = 0;
 
   // ---- Mundo ----
   emitir = (e: Evento) => {
@@ -206,6 +252,14 @@ export class Corrida implements Mundo {
       if (!p.ehJogador && p.estado === 'correndo' && p.q.caminho < 0 && p.q.dist > 40) p.renascer(this.pista);
     }
 
+    // grava a descida do jogador para virar fantasma se for recorde
+    if (this.config.modo === 'relogio' && this.fase === 'correndo' && this.jogador.estado !== 'chegou' && this.tempo >= this.proxAmostra) {
+      this.proxAmostra += 0.1;
+      const j = this.jogador;
+      const arf = j.noChao ? j.arfagem : j.arfagemAr;
+      this.gravacao.push(+j.pos.x.toFixed(2), +j.pos.y.toFixed(2), +j.pos.z.toFixed(2), +j.rumo.toFixed(3), +arf.toFixed(2));
+    }
+    this.atualizarFantasma();
     this.itens();
     this.atualizarProjeteis(dt);
     this.particulas.atualizar(dt);
@@ -279,6 +333,7 @@ export class Corrida implements Mundo {
       p.visual.piloto.removeFromParent();
     }
     for (const pr of this.projeteis) pr.obj.removeFromParent();
+    this.fantasma?.vis.raiz.removeFromParent();
     this.particulas.obj.removeFromParent();
     this.particulas.obj.geometry.dispose();
   }

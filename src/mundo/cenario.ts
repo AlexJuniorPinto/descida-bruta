@@ -452,6 +452,27 @@ function matLonge() {
   return (_matLonge ??= new THREE.MeshLambertMaterial({ vertexColors: true }));
 }
 
+/** texto em placa (faixa da largada, placa de atalho): canvas vira textura */
+function placaTexto(texto: string, larg: number, alt: number, fundo: string, cor: string) {
+  const cv = document.createElement('canvas');
+  const px = 64;
+  cv.width = Math.round(larg * px);
+  cv.height = Math.round(alt * px);
+  const ctx = cv.getContext('2d')!;
+  ctx.fillStyle = fundo;
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = cor;
+  ctx.font = `italic 900 ${Math.round(cv.height * 0.72)}px Bahnschrift, Impact, 'Arial Black', sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(texto, cv.width / 2, cv.height * 0.54, cv.width * 0.94);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(larg, alt), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: true }));
+  return m;
+}
+
 function matriz(x: number, y: number, z: number, rotY: number, esc: number, inclX = 0, inclZ = 0) {
   const m = new THREE.Matrix4();
   m.compose(
@@ -679,8 +700,17 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       }
       return o;
     };
-    await add(dslArco(def.largura, false), 6, 0);
-    await add(dslArco(def.largura, true), pista.sChegada, 0, 0, true);
+    const larg = def.largura + 2.4;
+    for (const [sArco, chegada] of [[12, false], [pista.sChegada, true]] as [number, boolean][]) {
+      const arco = await add(dslArco(def.largura, chegada), sArco, 0, 0, chegada);
+      // faixa escrita dos dois lados, um palmo a frente da faixa do motor
+      for (const lado of [1, -1]) {
+        const p = placaTexto(chegada ? 'CHEGADA' : 'LARGADA', larg, 1.2, chegada ? '#F4F4F2' : '#E63A1F', chegada ? '#121316' : '#FFFFFF');
+        p.position.set(0, 5.6, lado * 0.17);
+        if (lado < 0) p.rotation.y = Math.PI;
+        arco.add(p);
+      }
+    }
     await add(dslCabana(), 14, -(def.largura / 2 + 9), Math.PI / 2);
   }
 
@@ -702,6 +732,20 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
         const pf = pista.pontoEm(i * PASSO + f * 3, lado * (def.largura / 2 + 1.9));
         fardos.push(matriz(pf.x, pista.alturaGrade(pf.x, pf.z), pf.z, pf.rumo + Math.PI / 2, 1));
       }
+    }
+    // placa de atalho na boca de cada trilha, do lado em que ela sai
+    for (let ci = 1; ci < pista.caminhos.length; ci++) {
+      const at = pista.caminhos[ci];
+      const k = Math.min(at.n - 1, 14);
+      const pe = pista.pontoEm(at.sEntra + 14);
+      const lado = (at.x[k] - pe.x) * -Math.cos(pe.rumo) + (at.z[k] - pe.z) * Math.sin(pe.rumo) > 0 ? 1 : -1;
+      const pt = pista.pontoEm(at.sEntra - 16, lado * (def.largura / 2 + 2.4));
+      const y = pista.alturaGrade(pt.x, pt.z);
+      const pl = placaTexto(lado > 0 ? 'ATALHO ▶' : '◀ ATALHO', 2.6, 0.8, '#FFC21A', '#121316');
+      pl.position.set(pt.x, y + 2.2, pt.z);
+      pl.rotation.y = pt.rumo + Math.PI;
+      cen.grupo.add(pl);
+      placas.push(matriz(pt.x, y, pt.z, pt.rumo + Math.PI, 1.2));
     }
     await instanciar(cen, dslPlaca(), placas);
     await instanciar(cen, dslFardo(), fardos);
