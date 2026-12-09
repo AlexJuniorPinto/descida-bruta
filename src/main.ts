@@ -332,6 +332,24 @@ class Jogo {
     }
   }
 
+  /** teste: n quadros de corrida com o teclado de verdade, sem desenhar */
+  passos(n: number) {
+    const c = this.corrida;
+    if (!c || !this.mundo) return null;
+    const log: string[] = [];
+    for (let i = 0; i < n; i++) {
+      this.entrada.quadro();
+      c.atualizar(1 / 60, this.entrada);
+      for (const e of c.eventos) if ('piloto' in e && e.piloto.ehJogador) log.push(e.tipo + ('nome' in e ? `:${e.nome}` : '') + ('item' in e ? `:${e.item}` : '') + ('motivo' in e ? `:${e.motivo}` : '') + ('pontos' in e ? `:${e.pontos}` : ''));
+      for (const e of c.eventos) if (e.tipo === 'soco' && (e.autor.ehJogador || e.alvo.ehJogador)) log.push(`soco ${e.autor.def.nome}->${e.alvo.def.nome}`);
+      this.tratarEventos(c.eventos);
+      c.eventos.length = 0;
+      this.entrada.fimQuadro();
+    }
+    const j = c.jogador;
+    return { t: +c.tempo.toFixed(2), s: +j.s.toFixed(1), v: +j.v.toFixed(1), chao: j.noChao, est: j.estado, ar: +j.tempoAr.toFixed(2), giro: +j.giro.toFixed(2), mortal: +j.mortal.toFixed(2), pose: j.poseAtual, adr: Math.round(j.adrenalina), fol: Math.round(j.folego), pts: Math.round(j.pontosManobra), combo: j.combo, log };
+  }
+
   /** teste: roda a corrida sem desenhar, com a IA pilotando o jogador */
   simular(seg: number, autopiloto = true) {
     const c = this.corrida;

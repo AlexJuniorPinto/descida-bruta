@@ -416,8 +416,16 @@ export class Piloto {
     const inclTras = (this.pos.y - hT) / 0.6;
     const vyRampa = this.v * Math.sin(Math.atan(inclTras));
     if (vyImpl < Math.min(this.vyChao, vyRampa) - G * dt - 0.45 && this.v > 2) {
-      this.decolar(nx, nz, this.v * cosA, clamp(vyRampa, -this.v, this.v), m);
-      return;
+      // confirma olhando um pouco a frente: na emenda entre dois trechos de inclinacao o
+      // chao "foge" por um quadro e volta; isso nao e salto, e tremedeira
+      const t = 0.12;
+      const ax = nx + Math.sin(this.rumo) * this.v * cosA * t;
+      const az = nz + Math.cos(this.rumo) * this.v * cosA * t;
+      const yBal = this.pos.y + vyRampa * t - 0.5 * G * t * t;
+      if (yBal - this.altura(pista, ax, az) > 0.12) {
+        this.decolar(nx, nz, this.v * cosA, clamp(vyRampa, -this.v, this.v), m);
+        return;
+      }
     }
     this.pos.x = nx;
     this.pos.z = nz;
@@ -548,7 +556,7 @@ export class Piloto {
         this.usadasCombo.set(this.manobraAtual.nome, (this.usadasCombo.get(this.manobraAtual.nome) ?? 0) + 1);
       }
       this.chaveAtual = '';
-      this.pesoPose = Math.max(0, this.pesoPose - dt * 4.2);
+      this.pesoPose = Math.max(0, this.pesoPose - dt * 6);
       if (this.pesoPose <= 0) this.poseAtual = null;
     }
   }
@@ -574,7 +582,7 @@ export class Piloto {
     this.noChao = true;
     const ar = this.tempoAr;
     let motivo = '';
-    if (this.pesoPose > 0.35 && ar > 0.2) motivo = 'Pousou no meio da manobra';
+    if (this.pesoPose > 0.5 && ar > 0.2) motivo = 'Pousou no meio da manobra';
     else if (erroGiro > 0.75) motivo = 'Pousou de lado';
     // nariz alto numa descida e perdoavel; nariz enterrando na subida, nao
     else if (difArf > tol + 0.7 || difArf < -(tol + 0.35)) motivo = erroArf > 2 ? 'Pousou de cabeça' : difArf < 0 ? 'Enterrou a frente' : 'Pousou de traseira';
