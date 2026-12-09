@@ -1,0 +1,90 @@
+import { audio } from '../audio';
+import type { Entrada } from '../entrada';
+
+export type Acoes = Record<string, () => void>;
+
+/**
+ * Telas em HTML por cima do 3D. Todo botao tem data-acao; teclado e controle andam
+ * pelo foco, o mouse clica. Botao com data-esq / data-dir responde a seta para os lados
+ * (volume, escolha de bike).
+ */
+export class Menu {
+  raiz: HTMLElement;
+  private botoes: HTMLElement[] = [];
+  private foco = 0;
+  private acoes: Acoes = {};
+  aoVoltar: (() => void) | null = null;
+
+  constructor(pai: HTMLElement) {
+    this.raiz = document.createElement('div');
+    this.raiz.className = 'interativo';
+    pai.append(this.raiz);
+  }
+
+  mostrar(html: string, acoes: Acoes, voltar: (() => void) | null = null, foco = 0) {
+    this.raiz.innerHTML = html;
+    this.acoes = acoes;
+    this.aoVoltar = voltar;
+    this.botoes = Array.from(this.raiz.querySelectorAll<HTMLElement>('[data-acao]'));
+    this.botoes.forEach((b, i) => {
+      b.addEventListener('click', () => this.acionar(i));
+      b.addEventListener('mouseenter', () => this.focar(i, false));
+    });
+    // o foco cai no primeiro botao habilitado a partir do pedido
+    this.foco = Math.min(foco, Math.max(0, this.botoes.length - 1));
+    if (this.botoes[this.foco]?.hasAttribute('disabled')) {
+      const i = this.botoes.findIndex((b) => !b.hasAttribute('disabled'));
+      this.foco = Math.max(0, i);
+    }
+    this.focar(this.foco, false);
+  }
+
+  esconder() {
+    this.raiz.innerHTML = '';
+    this.botoes = [];
+    this.aoVoltar = null;
+  }
+
+  get aberto() {
+    return this.raiz.innerHTML !== '';
+  }
+
+  private focar(i: number, som = true) {
+    this.botoes.forEach((b) => b.classList.remove('foco'));
+    this.foco = i;
+    const b = this.botoes[i];
+    if (b) {
+      b.classList.add('foco');
+      b.scrollIntoView({ block: 'nearest' });
+    }
+    if (som) audio.menu();
+  }
+
+  private acionar(i: number) {
+    const b = this.botoes[i];
+    if (!b || b.hasAttribute('disabled')) return;
+    const a = this.acoes[b.dataset.acao ?? ''];
+    if (a) {
+      audio.confirmar();
+      a();
+    }
+  }
+
+  atualizar(e: Entrada) {
+    if (!this.botoes.length) {
+      if (e.voltar() && this.aoVoltar) this.aoVoltar();
+      return;
+    }
+    const n = this.botoes.length;
+    if (e.menuBaixo()) this.focar((this.foco + 1) % n);
+    if (e.menuCima()) this.focar((this.foco - 1 + n) % n);
+    const b = this.botoes[this.foco];
+    if (e.menuEsq() && b?.dataset.esq) this.acoes[b.dataset.esq]?.();
+    if (e.menuDir() && b?.dataset.dir) this.acoes[b.dataset.dir]?.();
+    if (e.confirmar()) this.acionar(this.foco);
+    else if (e.voltar() && this.aoVoltar) {
+      audio.menu();
+      this.aoVoltar();
+    }
+  }
+}

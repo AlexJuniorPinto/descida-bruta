@@ -1,0 +1,285 @@
+import * as THREE from 'three';
+import type { DefBike, DefPiloto } from '../dados';
+import type { Entrada } from '../entrada';
+import type { ModeloCompilado } from '../motor';
+import type { Cenario, Colisor } from '../mundo/cenario';
+import type { Pista } from '../mundo/pista';
+import { Particulas } from './fx';
+import { IA } from './ia';
+import { comandosVazios, Piloto, type Atributos, type Comandos, type Evento, type Mundo } from './piloto';
+import { Visual } from './rig';
+
+export interface ConfigCorrida {
+  modo: 'carreira' | 'rapida' | 'relogio';
+  jogador: { def: DefPiloto; bike: DefBike; at: Atributos };
+  rivais: { def: DefPiloto; bike: DefBike; at: Atributos }[];
+  nivel: number;
+}
+
+export interface Resultado {
+  piloto: Piloto;
+  tempo: number;
+  estimado: boolean;
+}
+
+interface Projetil {
+  obj: THREE.Object3D;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  vida: number;
+  autor: Piloto;
+}
+
+const PASSO = 1 / 120;
+
+export class Corrida implements Mundo {
+  pilotos: Piloto[] = [];
+  jogador!: Piloto;
+  ias: IA[] = [];
+  eventos: Evento[] = [];
+  particulas: Particulas;
+  tempo = -3.6; // negativo = contagem
+  fase: 'contagem' | 'correndo' | 'fim' = 'contagem';
+  tempoFim = 0;
+  ultimaContagem = 4;
+  largadaPerfeita = false;
+  private pedalAntesDoVai = false;
+  private acum = 0;
+  private col: Colisor[] = [];
+  private projeteis: Projetil[] = [];
+  foraDoPercurso = 0;
+  private comandosJogador: Comandos = comandosVazios();
+
+  constructor(
+    public pista: Pista,
+    public cenario: Cenario,
+    public cena: THREE.Scene,
+    public config: ConfigCorrida,
+    modelos: { bike: ModeloCompilado; piloto: ModeloCompilado; garrafa: ModeloCompilado }
+  ) {
+    this.particulas = new Particulas(cenario.paleta.terra, cenario.paleta.terraEscura);
+    cena.add(this.particulas.obj);
+    this.modeloGarrafa = modelos.garrafa;
+    const todos = [config.jogador, ...config.rivais];
+    todos.forEach((t, i) => {
+      const vis = new Visual(modelos.bike, modelos.piloto, { quadro: t.bike.cor, camisa: t.def.camisa, calca: t.def.calca, capacete: t.def.capacete }, i + 1);
+      cena.add(vis.raiz);
+      const p = new Piloto(t.def, t.bike, t.at, vis, i === 0, i + 1);
+      // grade: duas filas de tres, o jogador sai do meio da segunda (tem que passar gente)
+      const ordem = [4, 0, 1, 2, 3, 5];
+      const pos = ordem[i] ?? i;
+      const fila = Math.floor(pos / 3);
+      const col = (pos % 3) - 1;
+      p.colocar(pista, 10 - fila * 3.2, col * 3.4);
+      this.pilotos.push(p);
+      if (i === 0) this.jogador = p;
+      else this.ias.push(new IA(p, config.nivel, pista.def.semente * 31 + i * 7, pista));
+    });
+  }
+  private modeloGarrafa: ModeloCompilado;
+
+  // ---- Mundo ----
+  emitir = (e: Evento) => {
+    this.eventos.push(e);
+  };
+  colisoresPerto = (x: number, z: number) => this.cenario.colisao.perto(x, z, this.col);
+  poeira = (x: number, y: number, z: number, vx: number, vy: number, vz: number, n: number, tipo: 'poeira' | 'terra' | 'faisca' | 'turbo') => {
+    this.particulas.emitir(x, y, z, vx, vy, vz, n, tipo);
+  };
+  lancarGarrafa = (autor: Piloto) => {
+    const f = autor.frente;
+    const obj = this.modeloGarrafa.raiz.clone(true);
+    obj.scale.setScalar(1.6);
+    const pos = autor.pos.clone().add(new THREE.Vector3(f.x * 0.9, 1.5, f.z * 0.9));
+    const vb = autor.noChao ? autor.v : Math.hypot(autor.vel.x, autor.vel.z);
+    const vel = new THREE.Vector3(f.x * (vb + 20), 2.5, f.z * (vb + 20));
+    obj.position.copy(pos);
+    this.cena.add(obj);
+    this.projeteis.push({ obj, pos, vel, vida: 2.2, autor });
+  };
+
+  get pista_() {
+    return this.pista;
+  }
+
+  /** ordem de corrida: quem chegou pelo tempo, o resto pelo progresso */
+  classificacao(): Piloto[] {
+    return [...this.pilotos].sort((a, b) => {
+      const ca = a.estado === 'chegou';
+      const cb = b.estado === 'chegou';
+      if (ca && cb) return a.tempoChegada - b.tempoChegada;
+      if (ca) return -1;
+      if (cb) return 1;
+      return b.s - a.s;
+    });
+  }
+
+  posicaoDe(p: Piloto) {
+    return this.classificacao().indexOf(p) + 1;
+  }
+
+  atualizar(dt: number, entrada: Entrada | null) {
+    dt = Math.min(dt, 1 / 20);
+    this.tempo += dt;
+    const cj = entrada ? entrada.comandos(this.jogador.noAr) : comandosVazios();
+    // bordas: so valem no primeiro passo fixo deste quadro
+    this.comandosJogador = cj;
+
+    if (this.fase === 'contagem') {
+      const seg = Math.ceil(-this.tempo);
+      if (seg < this.ultimaContagem && seg >= 0) {
+        this.ultimaContagem = seg;
+        this.eventos.push({ tipo: 'item', piloto: this.jogador, item: seg === 0 ? 'vai' : `contagem${seg}` });
+      }
+      if (this.tempo > -0.6 && cj.pedalar) this.pedalAntesDoVai = true;
+      if (this.tempo < -0.6 && cj.pedalar) this.pedalAntesDoVai = false;
+      if (this.tempo >= 0) {
+        this.fase = 'correndo';
+        for (const p of this.pilotos) {
+          p.estado = 'correndo';
+          if (!p.ehJogador) p.v = 2 + Math.random() * 2.5;
+        }
+        // largada perfeita: comecou a pedalar no ultimo meio segundo da contagem
+        if (this.pedalAntesDoVai) {
+          this.jogador.v = 8.5;
+          this.largadaPerfeita = true;
+          this.jogador.adrenalina = Math.min(100, this.jogador.adrenalina + 15);
+        }
+      }
+    }
+
+    this.acum += dt;
+    let primeiro = true;
+    while (this.acum >= PASSO) {
+      this.acum -= PASSO;
+      for (let i = 0; i < this.pilotos.length; i++) {
+        const p = this.pilotos[i];
+        let c: Comandos;
+        if (p.ehJogador) {
+          c = { ...cj, botoes: cj.botoes };
+          if (!primeiro) {
+            c.socoE = c.socoD = c.turbo = c.arremessar = false;
+          }
+          if (p.estado === 'chegou' || this.config.modo === 'relogio' && false) c = { ...c };
+        } else {
+          c = this.ias[i - 1].pensar(PASSO, this.pista, this.jogador, this.pilotos);
+          if (!primeiro) {
+            c = { ...c, socoE: false, socoD: false, turbo: false, arremessar: false };
+          }
+        }
+        p.passo(PASSO, c, this);
+      }
+      primeiro = false;
+    }
+
+    for (const p of this.pilotos) {
+      // queda: espera e renasce
+      if (p.estado === 'caido' && p.tempoCaido > 2.1) {
+        p.renascer(this.pista);
+        if (p.ehJogador) this.eventos.push({ tipo: 'item', piloto: p, item: 'renasceu' });
+      }
+      if (p.estado === 'correndo' && p.s >= this.pista.sChegada && (p.q.caminho === 0 || p.q.caminho < 0) && p.q.dist < this.pista.def.largura) {
+        p.estado = 'chegou';
+        p.tempoChegada = this.tempo;
+        p.fecharCombo(this);
+        this.eventos.push({ tipo: 'chegada', piloto: p });
+        if (p.ehJogador) {
+          this.fase = 'fim';
+          this.tempoFim = 0;
+        }
+      }
+      if (p.estado === 'grade') p.atualizarVisual(dt, comandosVazios());
+    }
+    if (this.fase === 'fim') this.tempoFim += dt;
+
+    // fora do percurso: longe da pista e fora de atalho
+    const j = this.jogador;
+    if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 55) {
+      this.foraDoPercurso += dt;
+      if (this.foraDoPercurso > 1.6) {
+        this.foraDoPercurso = 0;
+        j.renascer(this.pista);
+        this.eventos.push({ tipo: 'item', piloto: j, item: 'renasceu' });
+      }
+    } else this.foraDoPercurso = 0;
+    for (const p of this.pilotos) {
+      if (!p.ehJogador && p.estado === 'correndo' && p.q.caminho < 0 && p.q.dist > 40) p.renascer(this.pista);
+    }
+
+    this.itens();
+    this.atualizarProjeteis(dt);
+    this.particulas.atualizar(dt);
+  }
+
+  private itens() {
+    for (const it of this.cenario.itens) {
+      if (!it.ativo) continue;
+      for (const p of this.pilotos) {
+        if (p.estado !== 'correndo') continue;
+        const dx = p.pos.x - it.x;
+        const dz = p.pos.z - it.z;
+        if (dx * dx + dz * dz > 2.2 * 2.2 || Math.abs(p.pos.y - it.y) > 3) continue;
+        it.ativo = false;
+        it.volta = 9;
+        it.obj.visible = false;
+        if (it.tipo === 'folego') p.folego = 100;
+        else if (it.tipo === 'adrenalina') p.adrenalina = Math.min(100, p.adrenalina + 34);
+        else if (it.tipo === 'saude') p.saude = Math.min(100, p.saude + 45);
+        else p.garrafas = Math.min(3, p.garrafas + 1);
+        this.eventos.push({ tipo: 'item', piloto: p, item: it.tipo });
+        break;
+      }
+    }
+  }
+
+  private atualizarProjeteis(dt: number) {
+    for (let i = this.projeteis.length - 1; i >= 0; i--) {
+      const pr = this.projeteis[i];
+      pr.vida -= dt;
+      pr.vel.y -= 9 * dt;
+      pr.pos.addScaledVector(pr.vel, dt);
+      pr.obj.position.copy(pr.pos);
+      pr.obj.rotation.x += dt * 14;
+      let acabou = pr.vida <= 0;
+      for (const p of this.pilotos) {
+        if (p === pr.autor || p.estado !== 'correndo' || p.invuln > 0) continue;
+        const d = p.pos.clone().add(new THREE.Vector3(0, 1.1, 0)).distanceTo(pr.pos);
+        if (d < 1.4) {
+          p.cair(this, `Garrafada de ${pr.autor.def.nome}`);
+          pr.autor.derrubadas++;
+          pr.autor.adrenalina = Math.min(100, pr.autor.adrenalina + 20);
+          this.eventos.push({ tipo: 'derrubou', autor: pr.autor, alvo: p });
+          this.particulas.emitir(pr.pos.x, pr.pos.y, pr.pos.z, 0, 2, 0, 14, 'faisca');
+          acabou = true;
+          break;
+        }
+      }
+      const h = this.pista.alturaGrade(pr.pos.x, pr.pos.z);
+      if (pr.pos.y < h) acabou = true;
+      if (acabou) {
+        pr.obj.removeFromParent();
+        this.projeteis.splice(i, 1);
+      }
+    }
+  }
+
+  resultados(): Resultado[] {
+    const ordem = this.classificacao();
+    return ordem.map((p) => {
+      if (p.estado === 'chegou') return { piloto: p, tempo: p.tempoChegada, estimado: false };
+      const falta = Math.max(0, this.pista.sChegada - p.s);
+      const media = Math.max(9, p.s / Math.max(1, this.tempo));
+      return { piloto: p, tempo: this.tempo + falta / media, estimado: true };
+    }).sort((a, b) => a.tempo - b.tempo);
+  }
+
+  destruir() {
+    for (const p of this.pilotos) {
+      p.visual.raiz.removeFromParent();
+      p.visual.piloto.removeFromParent();
+    }
+    for (const pr of this.projeteis) pr.obj.removeFromParent();
+    this.particulas.obj.removeFromParent();
+    this.particulas.obj.geometry.dispose();
+  }
+}
