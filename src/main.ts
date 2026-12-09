@@ -17,7 +17,7 @@ import { dslPiloto } from './modelos/piloto';
 import { compilarModelo, type ModeloCompilado } from './motor';
 import { construirCenario, type Cenario } from './mundo/cenario';
 import { Pista } from './mundo/pista';
-import { carregar, salvar, saveNovo, type Save } from './save';
+import { carregar, LIVRE, salvar, saveNovo, trocarVersao, type Save } from './save';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { Toque, ehToque } from './ui/toque';
@@ -876,7 +876,7 @@ class Jogo {
     const carreiraTxt = s.carreira ? `Continuar: ${TORNEIOS.find((t) => t.id === s.carreira!.torneio)?.nome}, etapa ${s.carreira.etapa + 1}` : 'Campeonatos com prêmio em dinheiro';
     this.menu.mostrar(
       `<div class="tela">
-        <h1 class="titulo-jogo" style="font-size:96px">Descida<br><span>Bruta</span></h1>
+        <h1 class="titulo-jogo" style="font-size:96px">Descida<br><span>Bruta</span></h1>${LIVRE ? '<div class="selo ouro versao-livre">Tudo liberado</div>' : ''}
         <div class="menu principal">
           <button class="botao" data-acao="carreira">Carreira <small>${carreiraTxt}</small></button>
           <button class="botao" data-acao="rapida">Corrida rápida <small>Uma descida contra cinco</small></button>
@@ -912,7 +912,7 @@ class Jogo {
       return;
     }
     const itens = TORNEIOS.map((t) => {
-      const liberado = !t.requer || s.torneios[t.requer]?.melhor <= 3;
+      const liberado = LIVRE || !t.requer || s.torneios[t.requer]?.melhor <= 3;
       const st = s.torneios[t.id];
       const selo = st?.vencido ? '<span class="selo ouro">Campeão</span>' : st ? `<span class="selo">Melhor: ${ORD(st.melhor)}</span>` : '';
       return `<button class="botao" data-acao="t_${t.id}" ${liberado ? '' : 'disabled'}>${t.nome} ${selo}<small>${liberado ? `${t.pistas.length} etapas · prêmio R$ ${formatarNumero(t.premio)}` : `Pódio na ${TORNEIOS.find((x) => x.id === t.requer)?.nome} libera`}</small></button>`;
@@ -1213,6 +1213,7 @@ class Jogo {
         <button class="botao" data-acao="sombras">Sombras <small>${o.sombras ? 'Ligadas' : 'Desligadas (mais rápido)'}</small></button>
         <button class="botao" data-acao="resolucao">Resolução <small>${o.resolucao === 1 ? 'Cheia' : o.resolucao >= 0.75 ? '75%' : '50% (mais rápido)'}</small></button>
         <button class="botao" data-acao="nome">Nome do piloto <small>${s.nome}</small></button>
+        <button class="botao" data-acao="versao">Versão <small>${LIVRE ? 'Tudo liberado' : 'Normal, a carreira libera'}</small></button>
         <button class="botao" data-acao="apagar">Apagar progresso</button>
       </div></div>`,
       {
@@ -1242,11 +1243,17 @@ class Jogo {
           salvar(s);
           this.opcoes(4);
         },
+        versao: () => {
+          const msg = LIVRE
+            ? 'Voltar para a versão normal? Ela tem o progresso dela, separado deste.'
+            : 'Ir para a versão com tudo liberado? Ela usa outro progresso; o desta versão fica guardado.';
+          if (window.confirm(msg)) trocarVersao(!LIVRE);
+        },
         apagar: () => {
           if (!window.confirm('Apagar dinheiro, bikes e carreira?')) return;
           this.save = saveNovo();
           salvar(this.save);
-          this.opcoes(5);
+          this.opcoes(6);
         },
       },
       () => this.menuPrincipal(7),

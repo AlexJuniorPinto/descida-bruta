@@ -11,8 +11,11 @@ if not exist "..\motor 3d relacional\node_modules" (
 )
 if not exist node_modules call npm install
 call npm run build
-start "" http://localhost:4173/
+start "" "http://localhost:4173/?livre=1"
 echo.
-echo Para jogar no celular: conecte no mesmo Wi-Fi e abra o endereco "Network" abaixo.
+echo Abriu a versao com tudo liberado. A normal, em que a carreira libera, e o mesmo
+echo endereco com ?livre=0 no fim, ou Opcoes, Versao, dentro do jogo.
+echo Para jogar no celular: conecte no mesmo Wi-Fi e abra o endereco "Network" abaixo,
+echo com ?livre=1 no fim para a versao liberada.
 echo.
 npx vite preview --host --port 4173 --strictPort

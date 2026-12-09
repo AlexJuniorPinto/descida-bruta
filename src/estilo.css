@@ -74,6 +74,7 @@ canvas#jogo { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .selo.ouro { background: var(--amarelo); color: var(--tinta); }
 .selo.vermelho { background: var(--vermelho); }
 .selo.verde { background: var(--verde); color: var(--tinta); }
+.versao-livre { margin: -6px 0 14px; }
 
 table.tabela { border-collapse: collapse; width: 100%; font-size: 18px; }
 table.tabela td, table.tabela th { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--linha); }

@@ -36,6 +36,13 @@ npm run preview  # serve o dist/
 O motor precisa estar em `../motor 3d relacional` com `node_modules` instalado (o three, o
 zod e o three-bvh-csg vêm de lá).
 
+### Duas versões
+
+- **Tudo liberado:** todas as pistas, campeonatos, bikes e pilotos, e dinheiro de sobra para as melhorias. O `jogar.bat` abre nela (`?livre=1` no fim do endereço).
+- **Normal:** a carreira libera pista, bike e piloto aos poucos (`?livre=0` no fim do endereço).
+
+Cada versão guarda o seu progresso, e o aparelho lembra a última escolhida. Para trocar dentro do jogo, use Opções, Versão.
+
 ## Controles
 
 | Ação | Teclado | Controle |

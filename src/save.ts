@@ -1,4 +1,4 @@
-import type { Melhoria } from './dados';
+import { BIKES, PILOTOS, PISTAS, type Melhoria } from './dados';
 import { ehToque } from './ui/toque';
 
 export interface CarreiraAtual {
@@ -29,10 +29,55 @@ export interface Save {
   estatisticas: { corridas: number; vitorias: number; derrubadas: number; quedas: number; maiorCombo: number; maiorAr: number };
 }
 
-const CHAVE = 'descida-bruta-save-v1';
+/**
+ * Duas versoes do jogo no mesmo endereco: a normal, em que a carreira libera pista, bike e
+ * piloto, e a "tudo liberado", para o dono jogar o que quiser. Cada uma tem o seu save, para
+ * a livre nao estragar o progresso da normal (liberar tudo no save normal nao tem volta).
+ * O endereco com ?livre=1 ou ?livre=0 escolhe e fica lembrado no aparelho; sem ele, vale a
+ * ultima escolha, e quem nunca escolheu joga a normal.
+ */
+const CHAVE_VERSAO = 'descida-bruta-versao';
+function lerVersao(): boolean {
+  try {
+    const q = new URLSearchParams(location.search).get('livre');
+    if (q !== null) {
+      const livre = q !== '0' && q !== 'nao';
+      localStorage.setItem(CHAVE_VERSAO, livre ? 'livre' : 'normal');
+      return livre;
+    }
+    return localStorage.getItem(CHAVE_VERSAO) === 'livre';
+  } catch {
+    return false;
+  }
+}
+export const LIVRE = lerVersao();
+
+/** troca de versao e recarrega: o save e os modelos sao outros, recomecar a pagina e o seguro */
+export function trocarVersao(livre: boolean) {
+  try {
+    localStorage.setItem(CHAVE_VERSAO, livre ? 'livre' : 'normal');
+  } catch {
+    // sem armazenamento a escolha vai so pelo endereco
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('livre', livre ? '1' : '0');
+  location.replace(url.toString());
+}
+
+const CHAVE = LIVRE ? 'descida-bruta-save-livre-v1' : 'descida-bruta-save-v1';
+/** dinheiro da versao livre: sobra para qualquer melhoria e volta cheio a cada carga */
+const DINHEIRO_LIVRE = 9_999_999;
+
+function liberarTudo(s: Save): Save {
+  for (const b of BIKES) if (!s.bikes.includes(b.id)) s.bikes.push(b.id);
+  for (const p of PISTAS) if (!s.pistasVistas.includes(p.id)) s.pistasVistas.push(p.id);
+  for (const p of PILOTOS) if (!s.pilotosLiberados.includes(p.id)) s.pilotosLiberados.push(p.id);
+  s.dinheiro = Math.max(s.dinheiro, DINHEIRO_LIVRE);
+  return s;
+}
 
 export function saveNovo(): Save {
-  return {
+  const s: Save = {
     versao: 1,
     nome: 'Você',
     dinheiro: 500,
@@ -52,6 +97,7 @@ export function saveNovo(): Save {
     opcoes: { musica: 0.55, efeitos: 0.9, sombras: !ehToque, resolucao: 1, dificuldade: 1 },
     estatisticas: { corridas: 0, vitorias: 0, derrubadas: 0, quedas: 0, maiorCombo: 0, maiorAr: 0 },
   };
+  return LIVRE ? liberarTudo(s) : s;
 }
 
 export function carregar(): Save {
@@ -61,7 +107,8 @@ export function carregar(): Save {
     const s = JSON.parse(t) as Save;
     // campos que vieram depois ganham o padrao
     const base = saveNovo();
-    return { ...base, ...s, opcoes: { ...base.opcoes, ...s.opcoes }, estatisticas: { ...base.estatisticas, ...s.estatisticas } };
+    const junto = { ...base, ...s, opcoes: { ...base.opcoes, ...s.opcoes }, estatisticas: { ...base.estatisticas, ...s.estatisticas } };
+    return LIVRE ? liberarTudo(junto) : junto;
   } catch {
     return saveNovo();
   }
