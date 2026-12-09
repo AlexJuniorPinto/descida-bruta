@@ -363,7 +363,9 @@ export class Pista {
     const r = rng(this.def.semente * 29 + 1);
     const candidatos: { i: number; j: number; ganho: number; d: number }[] = [];
     for (let i = 120; i < p.n - 200; i += 4) {
-      for (let j = i + 70; j < Math.min(p.n - 120, i + 460); j += 4) {
+      // a trilha volta para a pista bem antes da chegada: saindo dela em diagonal, o
+      // piloto ia direto no pe do arco
+      for (let j = i + 70; j < Math.min(p.n - 160, i + 460); j += 4) {
         const dx = p.x[j] - p.x[i];
         const dz = p.z[j] - p.z[i];
         const d = Math.hypot(dx, dz);

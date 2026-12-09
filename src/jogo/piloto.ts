@@ -11,7 +11,16 @@ export const ADERENCIA = 17;
  * A descida empurra mais do que a gravidade de verdade: e o que faz a bike responder ao
  * terreno, acelerar forte no trecho ingreme e perder embalo no plano. Subida fica fisica.
  */
-export const DESCIDA = 1.3; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
+export const DESCIDA = 1.3;
+
+const MOTIVO_BATIDA: Record<string, string> = {
+  arvore: 'Abraçou uma árvore',
+  pedra: 'Beijou a pedra',
+  casa: 'Entrou na casa do vizinho',
+  poste: 'Abraçou o poste',
+  placa: 'Leu a placa de perto',
+  arco: 'Bateu no pé do arco',
+}; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
 
 export interface Comandos {
   virar: number; // -1 esquerda .. +1 direita
@@ -285,9 +294,16 @@ export class Piloto {
       const raio = o.r + 0.35;
       if (d < raio && this.pos.y < o.topo) {
         const vel = this.noChao ? this.v : this.vel.length();
-        if (vel > 7.5 && this.invuln <= 0 && this.estado === 'correndo') {
-          this.cair(m, o.tipo === 'arvore' ? 'Abraçou uma árvore' : o.tipo === 'casa' ? 'Entrou na casa do vizinho' : 'Beijou a pedra');
+        if (vel > 7.5 && this.invuln <= 0 && this.estado === 'correndo' && o.tipo !== 'fardo') {
+          this.cair(m, MOTIVO_BATIDA[o.tipo]);
           return;
+        }
+        // fardo de feno: e para isso que ele esta na curva. Segura e freia (o empurrao
+        // abaixo ja corta a velocidade no chao; no ar, corta aqui), sem queda
+        if (o.tipo === 'fardo') {
+          this.vel.x *= 0.6;
+          this.vel.z *= 0.6;
+          if (vel > 6 && Math.random() < 0.5) m.poeira(o.x, this.pos.y + 0.6, o.z, 0, 1.5, 0, 4, 'terra');
         }
         // devagar: so empurra para fora
         const nx = dx / (d || 1);

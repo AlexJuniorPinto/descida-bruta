@@ -15,7 +15,8 @@ export interface Colisor {
   r: number;
   /** altura do topo: quem passa voando por cima nao bate */
   topo: number;
-  tipo: 'arvore' | 'pedra' | 'casa';
+  /** fardo e macio: segura e freia, mas nao derruba */
+  tipo: 'arvore' | 'pedra' | 'casa' | 'poste' | 'placa' | 'arco' | 'fardo';
 }
 
 export class GradeColisao {
@@ -461,6 +462,16 @@ function matLonge() {
 }
 
 /** texto em placa (faixa da largada, placa de atalho): canvas vira textura */
+/** algum atalho passa a menos de 'raio' metros: ali nao vai poste, placa nem fardo, que
+ * ficariam no caminho de quem sai da trilha de volta para a pista */
+function pertoDeTrilha(pista: Pista, x: number, z: number, raio: number) {
+  for (let ci = 1; ci < pista.caminhos.length; ci++) {
+    const c = pista.caminhos[ci];
+    for (let k = 0; k < c.n; k += 2) if ((c.x[k] - x) ** 2 + (c.z[k] - z) ** 2 < raio * raio) return true;
+  }
+  return false;
+}
+
 function placaTexto(texto: string, larg: number, alt: number, fundo: string, cor: string) {
   const cv = document.createElement('canvas');
   const px = 64;
@@ -747,7 +758,10 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     for (let s = 20; s < pista.sChegada; s += 28) {
       const lado = Math.floor(s / 28) % 2 ? 1 : -1;
       const pt = pista.pontoEm(s, lado * (def.largura / 2 + 1.8));
-      postes.push(matriz(pt.x, pista.alturaGrade(pt.x, pt.z), pt.z, pt.rumo + (lado > 0 ? -Math.PI / 2 : Math.PI / 2), 1));
+      if (pertoDeTrilha(pista, pt.x, pt.z, 9)) continue;
+      const yp = pista.alturaGrade(pt.x, pt.z);
+      postes.push(matriz(pt.x, yp, pt.z, pt.rumo + (lado > 0 ? -Math.PI / 2 : Math.PI / 2), 1));
+      cen.colisao.add({ x: pt.x, z: pt.z, r: 0.2, topo: yp + 5.2, tipo: 'poste' });
     }
     await instanciar(cen, dslPosteLuz(), postes, true);
   }
@@ -825,6 +839,11 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     const larg = def.largura + 2.4;
     for (const [sArco, chegada] of [[12, false], [pista.sChegada, true]] as [number, boolean][]) {
       const arco = await add(dslArco(def.largura, chegada), sArco, 0, 0, chegada);
+      // so os dois pes do arco batem; a faixa passa por cima de todo mundo
+      for (const lado of [1, -1]) {
+        const pp = pista.pontoEm(sArco, lado * (def.largura / 2 + 1.2));
+        cen.colisao.add({ x: pp.x, z: pp.z, r: 0.35, topo: arco.position.y + 6, tipo: 'arco' });
+      }
       // faixa escrita dos dois lados, um palmo a frente da faixa do motor
       for (const lado of [1, -1]) {
         const p = placaTexto(chegada ? 'CHEGADA' : 'LARGADA', larg, 1.2, chegada ? '#F4F4F2' : '#E63A1F', chegada ? '#121316' : '#FFFFFF');
@@ -849,10 +868,17 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const sp = Math.max(0, i * PASSO - 22);
       const pt = pista.pontoEm(sp, lado * (def.largura / 2 + 2));
       // a seta aponta para dentro da curva
-      placas.push(matriz(pt.x, pista.alturaGrade(pt.x, pt.z), pt.z, pt.rumo + Math.PI + (k > 0 ? Math.PI : 0), 1.2));
+      const yPl = pista.alturaGrade(pt.x, pt.z);
+      const livrePl = !pertoDeTrilha(pista, pt.x, pt.z, 9);
+      if (livrePl) placas.push(matriz(pt.x, yPl, pt.z, pt.rumo + Math.PI + (k > 0 ? Math.PI : 0), 1.2));
+      // a chapa da placa fica na altura da cabeca: o circulo cobre o poste e metade dela
+      if (livrePl) cen.colisao.add({ x: pt.x, z: pt.z, r: 0.45, topo: yPl + 2.5, tipo: 'placa' });
       for (let f = 0; f < 4; f++) {
         const pf = pista.pontoEm(i * PASSO + f * 3, lado * (def.largura / 2 + 1.9));
-        fardos.push(matriz(pf.x, pista.alturaGrade(pf.x, pf.z), pf.z, pf.rumo + Math.PI / 2, 1));
+        if (pertoDeTrilha(pista, pf.x, pf.z, 8)) continue;
+        const yf = pista.alturaGrade(pf.x, pf.z);
+        fardos.push(matriz(pf.x, yf, pf.z, pf.rumo + Math.PI / 2, 1));
+        cen.colisao.add({ x: pf.x, z: pf.z, r: 0.8, topo: yf + 0.9, tipo: 'fardo' });
       }
     }
     // placa de atalho na boca de cada trilha, do lado em que ela sai
@@ -861,7 +887,8 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const k = Math.min(at.n - 1, 14);
       const pe = pista.pontoEm(at.sEntra + 14);
       const lado = (at.x[k] - pe.x) * -Math.cos(pe.rumo) + (at.z[k] - pe.z) * Math.sin(pe.rumo) > 0 ? 1 : -1;
-      const pt = pista.pontoEm(at.sEntra - 16, lado * (def.largura / 2 + 2.4));
+      // longe da boca e afastada da fita: quem ja vai virando para a trilha passa por dentro
+      const pt = pista.pontoEm(at.sEntra - 28, lado * (def.largura / 2 + 3.2));
       const y = pista.alturaGrade(pt.x, pt.z);
       const nome = at.tipo === 'saltos' ? 'SALTOS' : at.tipo === 'pedras' ? 'PEDREIRA' : 'TRILHA';
       const pl = placaTexto(lado > 0 ? `${nome} ▶` : `◀ ${nome}`, 2.6, 0.8, '#FFC21A', '#121316');
@@ -872,6 +899,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       pl.rotation.y = rot;
       cen.grupo.add(pl);
       placas.push(matriz(pt.x, y, pt.z, pt.rumo + Math.PI, 1.2));
+      cen.colisao.add({ x: pt.x, z: pt.z, r: 0.45, topo: y + 2.5, tipo: 'placa' });
     }
     await instanciar(cen, dslPlaca(), placas);
     await instanciar(cen, dslFardo(), fardos);
