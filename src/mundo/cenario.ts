@@ -15,7 +15,7 @@ export interface Colisor {
   r: number;
   /** altura do topo: quem passa voando por cima nao bate */
   topo: number;
-  tipo: 'arvore' | 'pedra';
+  tipo: 'arvore' | 'pedra' | 'casa';
 }
 
 export class GradeColisao {
@@ -717,7 +717,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
         let y = Infinity;
         for (const [ox, oz] of [[-raio, -raio], [raio, -raio], [-raio, raio], [raio, raio], [0, 0]]) y = Math.min(y, pista.alturaGrade(px + ox * 0.8, pz + oz * 0.8));
         porVar[vi].push(matriz(px, y - 0.1, pz, rot, 1));
-        cen.colisao.add({ x: px, z: pz, r: raio * 0.9, topo: y + 3 * (1 + (vi % 3)), tipo: 'pedra' });
+        cen.colisao.add({ x: px, z: pz, r: raio * 0.9, topo: y + 3 * (1 + (vi % 3)), tipo: 'casa' });
       }
     await Promise.all(variantes.map((v, i) => instanciar(cen, v.dsl, porVar[i], true, { longe: 0 })));
     const postes: THREE.Matrix4[] = [];

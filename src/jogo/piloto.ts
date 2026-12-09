@@ -279,7 +279,7 @@ export class Piloto {
       if (d < raio && this.pos.y < o.topo) {
         const vel = this.noChao ? this.v : this.vel.length();
         if (vel > 7.5 && this.invuln <= 0) {
-          this.cair(m, o.tipo === 'arvore' ? 'Abraçou uma árvore' : 'Beijou a pedra');
+          this.cair(m, o.tipo === 'arvore' ? 'Abraçou uma árvore' : o.tipo === 'casa' ? 'Entrou na casa do vizinho' : 'Beijou a pedra');
           return;
         }
         // devagar: so empurra para fora
