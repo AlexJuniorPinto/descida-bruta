@@ -604,7 +604,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       if (!livre) continue;
       // mata fechada junto da pista, rala no fundo (a neblina completa o resto)
       if (d > 130) continue;
-      const densidade = def.mata * (d < 30 ? 0.7 : d < 70 ? 0.42 : 0.16) * (0.6 + fbm2(px / 60, pz / 60, def.semente + 8, 2) * 0.8);
+      const densidade = def.mata * (d < 30 ? 0.55 : d < 70 ? 0.38 : 0.16) * (0.6 + fbm2(px / 60, pz / 60, def.semente + 8, 2) * 0.8);
       const sorte = r();
       const y = pista.alturaGrade(px, pz);
       const rot = r() * Math.PI * 2;
@@ -863,9 +863,13 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const lado = (at.x[k] - pe.x) * -Math.cos(pe.rumo) + (at.z[k] - pe.z) * Math.sin(pe.rumo) > 0 ? 1 : -1;
       const pt = pista.pontoEm(at.sEntra - 16, lado * (def.largura / 2 + 2.4));
       const y = pista.alturaGrade(pt.x, pt.z);
-      const pl = placaTexto(lado > 0 ? 'ATALHO ▶' : '◀ ATALHO', 2.6, 0.8, '#FFC21A', '#121316');
-      pl.position.set(pt.x, y + 2.2, pt.z);
-      pl.rotation.y = pt.rumo + Math.PI;
+      const nome = at.tipo === 'saltos' ? 'SALTOS' : at.tipo === 'pedras' ? 'PEDREIRA' : 'TRILHA';
+      const pl = placaTexto(lado > 0 ? `${nome} ▶` : `◀ ${nome}`, 2.6, 0.8, '#FFC21A', '#121316');
+      // o texto vai a frente da placa e cobre a seta do modelo, que aponta sempre para a
+      // direita; colado nela, a seta aparecia por cima do nome
+      const rot = pt.rumo + Math.PI;
+      pl.position.set(pt.x + Math.sin(rot) * 0.22, y + 2.04, pt.z + Math.cos(rot) * 0.22);
+      pl.rotation.y = rot;
       cen.grupo.add(pl);
       placas.push(matriz(pt.x, y, pt.z, pt.rumo + Math.PI, 1.2));
     }

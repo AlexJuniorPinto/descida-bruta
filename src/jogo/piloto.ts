@@ -6,7 +6,12 @@ import type { Visual } from './rig';
 
 export const G = 11.5;
 /** aceleracao lateral maxima antes de a traseira sair (m/s2); a IA planeja a curva com o mesmo */
-export const ADERENCIA = 17; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
+export const ADERENCIA = 17;
+/**
+ * A descida empurra mais do que a gravidade de verdade: e o que faz a bike responder ao
+ * terreno, acelerar forte no trecho ingreme e perder embalo no plano. Subida fica fisica.
+ */
+export const DESCIDA = 1.3; // gravidade de jogo: um pouco mais que a real, o salto nao flutua
 
 export interface Comandos {
   virar: number; // -1 esquerda .. +1 direita
@@ -345,7 +350,7 @@ export class Piloto {
     this.q = pista.consultar(this.pos.x, this.pos.z, this.dica);
     const fora = this.q.caminho < 0;
     const aspereza = this.q.aspereza;
-    const grip = (fora ? 0.78 : 1) * at.aderencia * (this.q.caminho >= 0 ? 1 : 1) * (pista.def.mundo === 'neve' && !fora ? 0.86 : 1);
+    const grip = (fora ? 0.86 : 1) * at.aderencia * (this.q.caminho >= 0 ? 1 : 1) * (pista.def.mundo === 'neve' && !fora ? 0.86 : 1);
 
     // ---- empinada: segura L no chao; W abaixa a frente, S levanta ----
     const querEmpinar = c.botoes[2] && this.estado === 'correndo';
@@ -368,7 +373,7 @@ export class Piloto {
     }
 
     // ---- forcas ----
-    let a = -G * sinA;
+    let a = -G * sinA * (sinA < 0 ? DESCIDA : 1);
     const correndo = this.estado === 'correndo';
     if (correndo && c.pedalar && !this.empinando) {
       const forte = c.sprint && this.folego > 1;
@@ -376,11 +381,14 @@ export class Piloto {
       a += (forte ? 7 : 4.2) * at.aceleracao * clamp(1 - this.v / (teto * at.velocidade), 0, 1) + (forte ? 0.6 : 0.3);
     }
     if (this.turbo > 0) a += 13 * clamp(1 - this.v / 38, 0, 1);
-    // arrasto baixo: na descida ingreme a bike passa dos 80 km/h e e o freio que decide a curva
-    const arrasto = (0.0049 / at.velocidade) * this.elastico;
+    // arrasto baixo: no trecho ingreme a bike passa dos 100 km/h e e o freio que decide a
+    // curva. O mato fora da pista segura, mas da para descer por ele
+    const arrasto = (0.0039 / at.velocidade) * this.elastico;
     a -= arrasto * this.v * Math.abs(this.v);
-    a -= (0.22 + aspereza * 1.9) * Math.sign(this.v);
-    if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : 8) * Math.sign(this.v);
+    a -= (0.15 + aspereza * 1.05) * Math.sign(this.v);
+    // freio mais forte quanto mais rapido: a 100 km/h, 8 m/s2 nao parava antes do grampo
+    const freio = 8 + clamp((Math.abs(this.v) - 15) * 0.18, 0, 4);
+    if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : freio) * Math.sign(this.v);
     this.v += a * dt;
     if (this.v < 0) this.v = Math.max(this.v, -1.5);
     if (!correndo && this.estado !== 'chegou') this.v = 0;
@@ -398,8 +406,10 @@ export class Piloto {
         m.poeira(this.pos.x - f.x * 0.6, this.pos.y + 0.1, this.pos.z - f.z * 0.6, -f.x * 2 + r.x * this.virarSuave * 3, 1.5, -f.z * 2 + r.z * this.virarSuave * 3, 2, 'poeira');
       }
     }
-    // limite de aderencia: passou, a bike sai de traseira e perde velocidade
-    const limite = ADERENCIA * grip * (derrapa ? 1.3 : 1);
+    // limite de aderencia: passou, a bike sai de traseira e perde velocidade. Berma
+    // inclinada para dentro da curva segura a bike como parede: e onde se carrega embalo
+    const berma = clamp(-Math.sign(this.virarSuave) * this.rolagemChao, 0, 0.55);
+    const limite = ADERENCIA * grip * (derrapa ? 1.3 : 1) + G * Math.sin(berma) * 1.2;
     const lat = vAbs * Math.abs(w);
     if (lat > limite) {
       w *= limite / lat;
@@ -470,6 +480,10 @@ export class Piloto {
     this.pos.x = nx;
     this.pos.z = nz;
     this.pos.y = q2.h;
+    // suspensao trabalha: o chao subindo de repente (pedra, lombada, pe de rampa) afunda
+    // a bike e o piloto, em vez de o boneco passar duro por cima de tudo
+    const choque = vyImpl - this.vyChao;
+    if (choque > 0.6) this.compressao = Math.max(this.compressao, clamp(choque * 0.09, 0, 0.75));
     this.vyChao = clamp(vyImpl, vyRampa - 2, vyRampa + 2);
     this.vel.set(Math.sin(this.rumo) * this.v * cosA, vyImpl, Math.cos(this.rumo) * this.v * cosA);
     this.q = q2;
@@ -562,6 +576,10 @@ export class Piloto {
       this.vel.x += Math.sin(this.rumo) * 3 * dt;
       this.vel.z += Math.cos(this.rumo) * 3 * dt;
     }
+    // ar freia o voo tambem (menos que no chao: sem atrito de pneu)
+    const kAr = (0.0039 / this.at.velocidade) * 0.8 * vh * dt;
+    this.vel.x -= this.vel.x * kAr;
+    this.vel.z -= this.vel.z * kAr;
     this.pos.addScaledVector(this.vel, dt);
     this.q = pista.consultar(this.pos.x, this.pos.z, this.dica);
     this.s = this.q.s;
@@ -682,6 +700,8 @@ export class Piloto {
     // pouso no plano perde mais; na rampa de descida, quase nada
     vNova *= clamp(1 - Math.max(0, impacto - 5) * 0.025 - Math.max(0, erroArf - 0.2) * 0.25, 0.55, 1);
     this.v = Math.max(vNova, vh * 0.55);
+    // pouso limpo na rampa de descida devolve embalo: e o premio de pousar direito
+    if (erroArf < 0.15 && erroGiro < 0.2 && inclChao < -0.08 && ar > 0.4) this.v *= 1.05;
     this.vyChao = this.v * Math.sin(inclChao);
     this.compressao = clamp(impacto / 12, 0.2, 1);
     this.giro = 0;

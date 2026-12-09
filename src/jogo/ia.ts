@@ -33,6 +33,20 @@ export class IA {
     }
   }
 
+  private ladosAtalho = new Map<number, number>();
+  /** de que lado da pista (+1 direita, -1 esquerda) a trilha do atalho se afasta */
+  private ladoAtalho(pista: Pista, ci: number) {
+    let l = this.ladosAtalho.get(ci);
+    if (l === undefined) {
+      const at = pista.caminhos[ci];
+      const k = Math.min(at.n - 1, 18);
+      const pe = pista.pontoEm(at.sEntra + 10);
+      l = (at.x[k] - pe.x) * -Math.cos(pe.rumo) + (at.z[k] - pe.z) * Math.sin(pe.rumo) > 0 ? 1 : -1;
+      this.ladosAtalho.set(ci, l);
+    }
+    return l;
+  }
+
   get hab() {
     return clamp(this.p.def.habilidade * this.nivel, 0, 1.2);
   }
@@ -63,20 +77,32 @@ export class IA {
     if (caminho > 0) {
       // dentro de um atalho: segue a linha dele
       const at = pista.caminhos[caminho];
-      const i = Math.min(at.n - 1, (p.dica.idx[caminho] ?? 0) + Math.round(6 + v * 0.5));
+      const i0 = p.dica.idx[caminho] ?? 0;
+      const i = Math.min(at.n - 1, i0 + Math.round(6 + v * 0.5));
       alvoX = at.x[i];
       alvoZ = at.z[i];
+      // velocidade pela curva da propria trilha, nao pela da pista que passa longe
+      let kMax = 0;
+      for (let k = i0; k < Math.min(at.n - 1, i0 + 24 + v); k += 3) kMax = Math.max(kMax, Math.abs(at.curv[k]));
+      const vTrilha = Math.min(kMax > 0.002 ? Math.sqrt((ADERENCIA * p.at.aderencia * 0.7) / kMax) : 99, 19 + hab * 5);
+      return this.dirigir(dt, alvoX, alvoZ, pista, jogador, todos, vTrilha);
     } else {
       const olhar = 7 + v * 0.55;
       let sA = p.s + olhar;
       // atalho logo a frente: mira na entrada dele
       for (const ci of this.usaAtalho) {
         const at = pista.caminhos[ci];
-        if (p.s > at.sEntra - 30 && p.s < at.sEntra - 2) {
-          const k = Math.min(at.n - 1, 8);
-          alvoX = at.x[k];
-          alvoZ = at.z[k];
-          return this.dirigir(dt, alvoX, alvoZ, pista, jogador, todos, true);
+        // a boca do atalho e uma curva fechada: freia antes, como gente, encostando no lado
+        // de onde a trilha sai, e so entao vira. Pelo lado errado a curva nao fecha
+        if (p.s > at.sEntra - 70 && p.s < at.sEntra + 12) {
+          const lado = this.ladoAtalho(pista, ci);
+          const meia = pista.def.largura / 2 - 1.5;
+          if (p.s < at.sEntra - 18) {
+            const pe = pista.pontoEm(p.s + 7 + v * 0.4, lado * meia);
+            return this.dirigir(dt, pe.x, pe.z, pista, jogador, todos, 11 + hab * 2);
+          }
+          const k = Math.min(at.n - 1, 16 + Math.max(0, Math.round(p.s - at.sEntra)));
+          return this.dirigir(dt, at.x[k], at.z[k], pista, jogador, todos, 11 + hab * 2);
         }
       }
       // linha de corrida: por dentro da curva que vem, com a preferencia pessoal
@@ -108,10 +134,11 @@ export class IA {
       alvoX = pt.x;
       alvoZ = pt.z;
     }
-    return this.dirigir(dt, alvoX, alvoZ, pista, jogador, todos, false);
+    return this.dirigir(dt, alvoX, alvoZ, pista, jogador, todos);
   }
 
-  private dirigir(dt: number, ax: number, az: number, pista: Pista, jogador: Piloto, todos: Piloto[], atalho: boolean): Comandos {
+  /** vAlvo: velocidade imposta (entrada e miolo de atalho); sem ela, a da curva da pista */
+  private dirigir(dt: number, ax: number, az: number, pista: Pista, jogador: Piloto, todos: Piloto[], vAlvo?: number): Comandos {
     const p = this.p;
     const c = this.c;
     const hab = this.hab;
@@ -139,9 +166,10 @@ export class IA {
     c.frear = v > vSegura + 1.5 || v > teto + 1;
     c.pedalar = !c.frear && v < Math.min(vSegura, teto) - 0.5;
     c.sprint = c.pedalar && p.folego > 40 && Math.abs(c.virar) < 0.4 && v < 17;
-    if (atalho) {
-      c.frear = v > 13;
-      c.pedalar = v < 10;
+    if (vAlvo !== undefined) {
+      c.frear = v > vAlvo + 1;
+      c.pedalar = v < vAlvo - 1;
+      c.sprint = false;
     }
 
     // ---- pulo antes do kicker (os ousados) ----

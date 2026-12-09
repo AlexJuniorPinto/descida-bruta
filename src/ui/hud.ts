@@ -178,7 +178,7 @@ export class Hud {
     const lc = this.linhas.getContext('2d')!;
     lc.clearRect(0, 0, this.linhas.width, this.linhas.height);
     const kmh = j.velocidadeKmh;
-    const forca = Math.max(0, (kmh - 68) / 25) + (j.turbo > 0 ? 0.9 : 0);
+    const forca = Math.max(0, (kmh - 78) / 28) + (j.turbo > 0 ? 0.9 : 0);
     if (forca > 0) {
       const w = this.linhas.width;
       const h = this.linhas.height;

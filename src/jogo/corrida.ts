@@ -283,7 +283,8 @@ export class Corrida implements Mundo {
 
     // fora do percurso: longe da pista e fora de atalho
     for (const j of this.humanos) {
-      if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 55) {
+      // da para descer pelo mato; so volta quem se perdeu de verdade
+      if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 120) {
         j.foraTempo += dt;
         if (j.foraTempo > 1.6) {
           j.foraTempo = 0;

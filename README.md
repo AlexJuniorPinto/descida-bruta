@@ -67,8 +67,13 @@ direito (sprint), ou o segundo controle.
 ## O que tem
 
 - **Cinco pistas** geradas por semente: mata, cânion, neve, cidade no morro e vulcão. Cada
-  uma com grampos, bermas inclinadas, kickers, tabletops, valas, drops, jardins de pedra e
-  atalhos de trilha estreita.
+  uma com grampos, bermas inclinadas, kickers, tabletops, valas, drops e jardins de pedra.
+- **Vários caminhos**: de três a cinco atalhos por pista, de três tipos (Trilha, com drop;
+  Saltos, com dois kickers; Pedreira, com pedras e drop), e o mato fora da fita também é
+  pedalável, entre as árvores. Os rivais escolhem atalhos também.
+- **Física de descida**: a bike embala sozinha no trecho íngreme (passa dos 100 km/h), perde
+  velocidade no plano, segura na berma inclinada, sente lombada e pedra na suspensão, e
+  ganha embalo num pouso limpo em descida. Freio mais forte quanto mais rápido.
 - **Carreira** com quatro campeonatos, pontos por etapa e prêmio em dinheiro; pódio libera o
   próximo campeonato, novas pistas e novos pilotos.
 - **Garagem**: seis bikes (uma só aparece com 15 estrelas) e quatro melhorias por bike.

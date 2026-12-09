@@ -1184,7 +1184,8 @@ class Jogo {
             <p>Segure o botão da manobra para somar pontos e <b>solte antes de tocar o chão</b>, senão você cai. Pouse com a bike reta e com a frente acompanhando a rampa.</p>
             <p>Manobras em sequência, pousando a menos de 3 segundos uma da outra, viram <b>combo</b>: o multiplicador sobe a cada pouso. Repetir a mesma manobra vale menos. <b>Empinar</b> no chão segura o combo vivo entre um salto e outro, se você não perder o equilíbrio.</p>
             <p>Manobra, soco que acerta e derrubada enchem a <b>adrenalina</b>. Cada terço vale um turbo. Com dois terços, o soco vira chute. Cheia, solta o Voo do Condor.</p>
-            <p>A fita marca a pista, mas não segura ninguém. Cortar pelo mato é mais curto e cheio de árvore. As trilhas amarelas no mapa são <b>atalhos</b>.</p>
+            <p>A fita marca a pista, mas não segura ninguém: dá para descer pelo mato, mais curto e cheio de árvore. As trilhas amarelas no mapa são <b>atalhos</b>, de três tipos, com placa na entrada: <b>Trilha</b> (estreita, com drop), <b>Saltos</b> (dois kickers) e <b>Pedreira</b> (pedras e drop). Freie antes da entrada: ela é fechada.</p>
+            <p>A bike sente o terreno: no trecho íngreme ela embala sozinha, no plano perde velocidade. A <b>berma</b> inclinada da curva segura a bike e deixa passar mais rápido. Pouso limpo numa descida devolve embalo.</p>
             <p>Comece a pedalar no último meio segundo da contagem para a <b>largada perfeita</b>.</p>
           </div>
         </div>

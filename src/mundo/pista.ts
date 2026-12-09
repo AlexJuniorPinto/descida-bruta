@@ -37,7 +37,11 @@ export interface Caminho {
   /** atalho: s da pista principal onde entra e onde sai */
   sEntra: number;
   sSai: number;
+  /** carater do atalho (vai na placa da entrada) */
+  tipo?: TipoAtalho;
 }
+
+export type TipoAtalho = 'mata' | 'saltos' | 'pedras';
 
 export interface Consulta {
   h: number;
@@ -112,7 +116,8 @@ export class Pista {
     // grampos marcados: e neles que o atalho corta caminho pelo meio do mato
     const nPernas = Math.max(4, Math.round(total / 150));
     const grampos = new Set<number>();
-    const qtd = def.atalhos + (def.sinuosidade > 0.6 ? 1 : 0);
+    // ate tres grampos marcados; os outros atalhos cortam curva em S
+    const qtd = Math.min(3, def.atalhos) + (def.sinuosidade > 0.6 ? 1 : 0);
     for (let g = 1; g <= qtd; g++) grampos.add(Math.round((g * nPernas) / (qtd + 1)));
     let perna_ = 0;
     while (comp < total) {
@@ -347,39 +352,63 @@ export class Pista {
   }
 
   // ---------- atalhos ----------
+  /**
+   * Varios caminhos para descer: trilhas que saem da pista e voltam mais abaixo. Os
+   * melhores cortam grampo pelo meio do mato; os outros cortam curva em S em linha mais
+   * direta. Cada um tem um carater (mata com drop, linha de saltos, pedreira), para que
+   * escolher o caminho seja escolher o risco.
+   */
   private gerarAtalhos() {
     const p = this.caminhos[0];
     const r = rng(this.def.semente * 29 + 1);
     const candidatos: { i: number; j: number; ganho: number; d: number }[] = [];
     for (let i = 120; i < p.n - 200; i += 4) {
-      for (let j = i + 110; j < Math.min(p.n - 120, i + 420); j += 4) {
+      for (let j = i + 70; j < Math.min(p.n - 120, i + 460); j += 4) {
         const dx = p.x[j] - p.x[i];
         const dz = p.z[j] - p.z[i];
         const d = Math.hypot(dx, dz);
-        if (d < 30 || d > 95) continue;
+        if (d < 28 || d > 150) continue;
+        // com a pista ingreme, o corte de grampo despenca: ate 70% ainda e pedalavel
         const queda = p.y[i] - p.y[j];
-        if (queda / d > 0.62) continue;
+        if (queda / d > 0.7) continue;
         const ganho = (j - i) * PASSO - d;
-        if (ganho < 55) continue;
+        if (ganho < 30) continue;
         // nas pontas a pista tem que estar quase sem berma, senao a emenda vira degrau
         if (Math.abs(p.incl[i]) > 0.06 || Math.abs(p.incl[j]) > 0.06) continue;
         candidatos.push({ i, j, ganho, d });
       }
     }
     candidatos.sort((a, b) => b.ganho - a.ganho);
-    const usados: number[] = [];
+    const usados: { i: number; j: number }[] = [];
+    const tipos: TipoAtalho[] = ['mata', 'saltos', 'pedras'];
+    let tipoVez = Math.floor(r() * tipos.length);
     for (const c of candidatos) {
       if (this.caminhos.length - 1 >= this.def.atalhos) break;
-      if (usados.some((u) => Math.abs(u - c.i) < 260)) continue;
-      const at = this.criarAtalho(p, c.i, c.j, r);
-      if (at) {
-        this.caminhos.push(at);
-        usados.push(c.i);
-      }
+      // bocas separadas: duas trilhas saindo do mesmo lugar nao sao duas escolhas
+      if (usados.some((u) => Math.abs(u.i - c.i) < 120 || Math.abs(u.j - c.j) < 90 || Math.abs(u.i - c.j) < 40 || Math.abs(u.j - c.i) < 40)) continue;
+      const tipo = tipos[tipoVez % tipos.length];
+      const at = this.criarAtalho(p, c.i, c.j, r, tipo);
+      if (!at) continue;
+      // nao cruza outra trilha
+      if (this.caminhos.slice(1).some((o) => this.encostam(o, at, o.largura / 2 + at.largura / 2 + 6))) continue;
+      this.caminhos.push(at);
+      usados.push({ i: c.i, j: c.j });
+      tipoVez++;
     }
   }
 
-  private criarAtalho(p: Caminho, i: number, j: number, r: () => number): Caminho | null {
+  private encostam(a: Caminho, b: Caminho, min: number) {
+    for (let k = 10; k < a.n - 10; k += 3) {
+      for (let q = 10; q < b.n - 10; q += 3) {
+        const dx = a.x[k] - b.x[q];
+        const dz = a.z[k] - b.z[q];
+        if (dx * dx + dz * dz < min * min) return true;
+      }
+    }
+    return false;
+  }
+
+  private criarAtalho(p: Caminho, i: number, j: number, r: () => number, tipo: TipoAtalho): Caminho | null {
     // sai pela tangente da pista e entra pela tangente: curva de Bezier cubica
     const ax = p.x[i], az = p.z[i];
     const bx = p.x[j], bz = p.z[j];
@@ -429,7 +458,7 @@ export class Pista {
     const n = xs.length;
     if (n < 20) return null;
     // nao pode encostar na pista principal fora das pontas
-    const largura = 5;
+    const largura = tipo === 'saltos' ? 6.5 : tipo === 'pedras' ? 5.5 : 5;
     for (let k = 14; k < n - 14; k += 2) {
       for (let q = 0; q < p.n; q += 3) {
         // perto das pontas o atalho nasce colado na pista: ali nao conta
@@ -468,11 +497,21 @@ export class Pista {
     }
     const at: Caminho = {
       n, x, z, y, rumo: ru, curv, incl, largura, principal: false, obstaculos: [],
-      sEntra: i * PASSO, sSai: j * PASSO,
+      sEntra: i * PASSO, sSai: j * PASSO, tipo,
     };
-    // um drop no meio da trilha: o atalho cobra coragem
-    if (n > 60 && r() < 0.8) {
-      at.obstaculos.push({ tipo: 'drop', s0: n * 0.45, comp: 14, altura: 1.6, lc: 0, meia: 2.2, a: 14, b: 0 });
+    // o carater da trilha: e ele que cobra o tempo que ela poupa
+    const meia = largura / 2 - 0.3;
+    const cabe = (s0: number, comp: number) => s0 > 14 && s0 + comp < n - 16;
+    if (tipo === 'mata') {
+      if (cabe(n * 0.45, 14)) at.obstaculos.push({ tipo: 'drop', s0: n * 0.45, comp: 14, altura: 1.6 + r() * 0.6, lc: 0, meia, a: 14, b: 0 });
+    } else if (tipo === 'saltos') {
+      // dois kickers no meio da trilha, centrados: e uma linha de pulo, nao um desvio
+      for (const f of n > 80 ? [0.28, 0.6] : [0.4]) {
+        if (cabe(n * f, 7)) at.obstaculos.push({ tipo: 'kicker', s0: n * f, comp: 7, altura: 1.1 + r() * 0.5, lc: 0, meia: Math.min(meia, 2.6), a: 6.5, b: 0 });
+      }
+    } else {
+      if (cabe(n * 0.22, 16)) at.obstaculos.push({ tipo: 'pedras', s0: n * 0.22, comp: 16, altura: 0.3, lc: 0, meia, a: r() * 100, b: 0 });
+      if (cabe(n * 0.62, 14)) at.obstaculos.push({ tipo: 'drop', s0: n * 0.62, comp: 14, altura: 1.4 + r() * 0.5, lc: 0, meia, a: 14, b: 0 });
     }
     return at;
   }
