@@ -113,6 +113,8 @@ export class Entrada {
         c.frear = c.frear || val(6) > 0.25;
         c.sprint = c.sprint || b(5);
         c.arremessar = c.arremessar || this.padApertou(4);
+        // L3 empina no chao
+        c.botoes = [c.botoes[0], c.botoes[1], c.botoes[2] || b(10), c.botoes[3]];
       }
       c.pular = c.pular || b(0);
       c.socoE = c.socoE || this.padApertou(2);

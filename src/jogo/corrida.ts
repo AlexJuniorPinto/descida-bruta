@@ -50,6 +50,8 @@ export class Corrida implements Mundo {
   private projeteis: Projetil[] = [];
   foraDoPercurso = 0;
   private comandosJogador: Comandos = comandosVazios();
+  /** apertos (soco, turbo, garrafa) guardados ate o proximo passo de fisica */
+  private pendente = { socoE: false, socoD: false, turbo: false, arremessar: false };
   desafios: Desafio[];
   /** gravacao desta descida (contra o relogio) e o fantasma do recorde */
   gravacao: number[] = [];
@@ -168,7 +170,12 @@ export class Corrida implements Mundo {
     dt = Math.min(dt, 1 / 20);
     this.tempo += dt;
     const cj = entrada ? entrada.comandos(this.jogador.noAr) : comandosVazios();
-    // bordas: so valem no primeiro passo fixo deste quadro
+    // bordas: guardadas ate o primeiro passo fixo (num quadro de 144 Hz pode nao haver passo)
+    const pd = this.pendente;
+    pd.socoE ||= cj.socoE;
+    pd.socoD ||= cj.socoD;
+    pd.turbo ||= cj.turbo;
+    pd.arremessar ||= cj.arremessar;
     this.comandosJogador = cj;
 
     if (this.fase === 'contagem') {
@@ -202,11 +209,8 @@ export class Corrida implements Mundo {
         const p = this.pilotos[i];
         let c: Comandos;
         if (p.ehJogador) {
-          c = { ...cj, botoes: cj.botoes };
-          if (!primeiro) {
-            c.socoE = c.socoD = c.turbo = c.arremessar = false;
-          }
-          if (p.estado === 'chegou' || this.config.modo === 'relogio' && false) c = { ...c };
+          c = { ...cj, botoes: cj.botoes, socoE: pd.socoE, socoD: pd.socoD, turbo: pd.turbo, arremessar: pd.arremessar };
+          pd.socoE = pd.socoD = pd.turbo = pd.arremessar = false;
         } else {
           c = this.ias[i - 1].pensar(PASSO, this.pista, this.jogador, this.pilotos);
           if (!primeiro) {

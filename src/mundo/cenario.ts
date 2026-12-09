@@ -71,6 +71,7 @@ export class Cenario {
   particulas!: THREE.Points;
   private tempo = 0;
   luzesArco: THREE.Object3D[] = [];
+  lava: THREE.MeshBasicMaterial | null = null;
 
   constructor(public pista: Pista) {
     this.paleta = PALETAS[pista.def.mundo];
@@ -132,6 +133,7 @@ export class Cenario {
       }
     }
     pos.needsUpdate = true;
+    if (this.lava) this.lava.color.setHSL(0.04 + Math.sin(this.tempo * 2.1) * 0.012, 1, 0.5 + Math.sin(this.tempo * 3.3) * 0.06);
     for (const l of this.luzesArco) {
       l.visible = Math.sin(this.tempo * 8) > -0.2;
     }
@@ -629,6 +631,36 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
   for (const [tipo, lista] of Object.entries(arvores)) tarefas.push(instanciar(cen, modelosArv[tipo](), lista, true, lodArv[tipo]));
   pedras.forEach((lista, v) => tarefas.push(instanciar(cen, dslPedra(mundo, v), lista, true, { perto: 0.15, longe: 0.45 })));
   await Promise.all(tarefas);
+
+  // vulcao: pocas de lava fora da pista, brilhando e pulsando
+  if (mundo === 'vulcao') {
+    // sem neblina: a lava brilha mesmo longe, e e isso que desenha o vale no escuro
+    const matLava = new THREE.MeshBasicMaterial({ color: '#FF5A1F', fog: false });
+    cen.lava = matLava;
+    for (let i = 0; i < 70; i++) {
+      const s = r() * pista.sChegada;
+      const lado = r() < 0.5 ? -1 : 1;
+      const pt = pista.pontoEm(s, lado * (def.largura / 2 + 9 + r() * 55));
+      const raio = 2.5 + r() * 6;
+      const geo = new THREE.CircleGeometry(raio, 14);
+      const pa = geo.attributes.position as THREE.BufferAttribute;
+      for (let v = 1; v < pa.count; v++) {
+        const k = 0.7 + r() * 0.5;
+        pa.setX(v, pa.getX(v) * k);
+        pa.setY(v, pa.getY(v) * k);
+      }
+      geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, matLava);
+      // cada borda acompanha o chao para nao flutuar na encosta
+      for (let v = 0; v < pa.count; v++) {
+        const gx = pt.x + pa.getX(v);
+        const gz = pt.z + pa.getZ(v);
+        pa.setY(v, pista.alturaGrade(gx, gz) + 0.08 - pista.alturaGrade(pt.x, pt.z));
+      }
+      m.position.set(pt.x, pista.alturaGrade(pt.x, pt.z), pt.z);
+      cen.grupo.add(m);
+    }
+  }
 
   aoProgresso(0.65, 'Esticando a fita');
   // ---- fita da pista ----

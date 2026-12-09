@@ -41,7 +41,7 @@ export const PALETAS: Record<Mundo, PaletaMundo> = {
   },
   vulcao: {
     ceuAlto: '#1B1430', ceuBaixo: '#C2452A', neblina: '#4A2026', neblinaPerto: 40, neblinaLonge: 260,
-    sol: '#FFB27A', solForca: 2.2, ambiente: '#8A4A50',
+    sol: '#FFB27A', solForca: 2.7, ambiente: '#B06A66',
     terra: '#3A3434', terraEscura: '#262222', chao: '#2C2626', chaoAlt: '#443A38', rocha: '#1C1818', gripPista: 0.97,
   },
 };

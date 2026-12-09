@@ -48,6 +48,8 @@ class Jogo {
   private resultadoMostrado = false;
   private fpsAcum = 0;
   private fpsQuadros = 0;
+  /** dicas de contexto ja mostradas nesta sessao (cada uma aparece uma vez) */
+  private dicas = new Set<string>();
 
   constructor() {
     const canvas = document.getElementById('jogo') as HTMLCanvasElement;
@@ -198,6 +200,7 @@ class Jogo {
     m.cenario.atualizar(dt, this.camera.cam.position, j.pos);
     this.hud.atualizar(dtReal, c);
     this.hud.atualizarDesafios(c, this.save.estrelas, (id) => chaveEstrela(c.pista.def.id, c.config.modo, id));
+    this.dicaDeContexto(c);
     // torcida: perto dos saltos e da chegada
     const ob = m.pista.obstaculoEm(j.s);
     const torcida = (ob && ob.tipo !== 'pedras' && ob.tipo !== 'lombadas' ? 1 : 0) + (m.pista.sChegada - j.s < 60 ? 1 : 0);
@@ -207,6 +210,29 @@ class Jogo {
       this.resultadoMostrado = true;
       this.mostrarResultado();
     }
+  }
+
+  /** ensina na hora em que serve: antes do primeiro salto, da primeira vala, do atalho */
+  private dicaDeContexto(c: Corrida) {
+    const j = c.jogador;
+    if (c.fase !== 'correndo' || j.estado !== 'correndo') return;
+    const mostra = (id: string, html: string, seg = 6) => {
+      if (this.dicas.has(id)) return;
+      this.dicas.add(id);
+      this.hud.mostrarAjuda(html, seg);
+    };
+    const ob = c.pista.caminhos[0].obstaculos.find((o) => o.s0 - j.s > 0 && o.s0 - j.s < 45);
+    if (ob && (ob.tipo === 'kicker' || ob.tipo === 'mesa' || ob.tipo === 'drop'))
+      mostra('salto', 'Salto à frente: no ar segure <b>J</b> <b>K</b> <b>L</b> <b>I</b> (combine) e <b>solte antes do chão</b> · <b>A</b>/<b>D</b> giram · <b>W</b>/<b>S</b> dão mortal');
+    else if (ob && ob.tipo === 'vala') mostra('vala', 'VALA à frente: chegue rápido (<b>Shift</b> dá sprint) ou caia nela', 5);
+    else if (ob && ob.tipo === 'pedras') mostra('pedras', 'Jardim de pedras: segure e solte <b>Espaço</b> para pular por cima', 5);
+    for (let i = 1; i < c.pista.caminhos.length; i++) {
+      const d = c.pista.caminhos[i].sEntra - j.s;
+      if (d > 0 && d < 70) mostra('atalho', 'ATALHO à frente: trilha estreita, mais curta e com drop. Veja a placa amarela', 5);
+    }
+    if (j.combo >= 1) mostra('combo', 'Combo aberto! Emende outro salto ou segure <b>L</b> para <b>empinar</b> e manter o combo vivo', 6);
+    if (j.adrenalina >= 33) mostra('turbo', 'Adrenalina carregada: <b>F</b> solta o turbo · com 2/3 o soco vira chute', 5);
+    if (j.garrafas > 0) mostra('garrafa', 'Garrafa na mão: <b>R</b> arremessa no rival da frente', 4);
   }
 
   private lento(escala: number, seg: number) {
@@ -885,13 +911,14 @@ class Jogo {
             <span>Manobras (combine os quatro)</span><span></span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> · LB LT RB RT</span>
             <span>Giro 360</span><span></span><span><kbd>A</kbd> <kbd>D</kbd></span>
             <span>Mortal</span><span></span><span><kbd>W</kbd> <kbd>S</kbd></span>
+            <span>Empinar no chão (equilibre com W S)</span><span></span><span><kbd>L</kbd> · L3</span>
             <span>Voo do Condor (adrenalina cheia)</span><span></span><span><kbd>J</kbd>+<kbd>K</kbd>+<kbd>L</kbd>+<kbd>I</kbd></span>
             <span>Pausa</span><span></span><span><kbd>Esc</kbd> · Start</span>
           </div></div>
           <div class="cartao" style="font-size:17px;line-height:1.5">
             <div class="rotulo" style="margin-bottom:6px">O que importa</div>
             <p>Segure o botão da manobra para somar pontos e <b>solte antes de tocar o chão</b>, senão você cai. Pouse com a bike reta e com a frente acompanhando a rampa.</p>
-            <p>Manobras em sequência, pousando a menos de 3 segundos uma da outra, viram <b>combo</b>: o multiplicador sobe a cada pouso. Repetir a mesma manobra vale menos.</p>
+            <p>Manobras em sequência, pousando a menos de 3 segundos uma da outra, viram <b>combo</b>: o multiplicador sobe a cada pouso. Repetir a mesma manobra vale menos. <b>Empinar</b> no chão segura o combo vivo entre um salto e outro, se você não perder o equilíbrio.</p>
             <p>Manobra, soco que acerta e derrubada enchem a <b>adrenalina</b>. Cada terço vale um turbo. Com dois terços, o soco vira chute. Cheia, solta o Voo do Condor.</p>
             <p>A fita marca a pista, mas não segura ninguém. Cortar pelo mato é mais curto e cheio de árvore. As trilhas amarelas no mapa são <b>atalhos</b>.</p>
             <p>Comece a pedalar no último meio segundo da contagem para a <b>largada perfeita</b>.</p>

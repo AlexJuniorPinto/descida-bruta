@@ -136,6 +136,9 @@ table.tabela td.num { font-variant-numeric: tabular-nums; text-align: right; }
 #hud .feed div { background: rgba(0,0,0,0.45); padding: 4px 10px; border-left: 3px solid var(--amarelo); animation: some 4s forwards; }
 @keyframes some { 0% { opacity: 0; transform: translateX(-10px); } 6% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
 #hud .ajuda { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); font-size: 14px; color: var(--apagado); text-align: center; background: rgba(0,0,0,0.4); padding: 6px 14px; border-radius: 6px; }
+#hud .equilibrio { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); width: 260px; text-align: center; }
+#hud .equilibrio .trilho { position: relative; height: 12px; margin-top: 4px; border-radius: 6px; background: linear-gradient(90deg, rgba(255,59,31,0.7), rgba(255,255,255,0.15) 30%, rgba(61,255,138,0.4) 50%, rgba(255,255,255,0.15) 70%, rgba(255,59,31,0.7)); border: 1px solid rgba(255,255,255,0.3); }
+#hud .equilibrio .agulha { position: absolute; top: -5px; width: 6px; height: 22px; margin-left: -3px; border-radius: 3px; background: var(--amarelo); box-shadow: 0 0 8px rgba(0,0,0,0.6); }
 #hud .desafios { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(0,0,0,0.55); padding: 12px 20px; border-radius: 8px; font-size: 18px; transition: opacity 0.6s; min-width: 380px; }
 #hud .desafios div { padding: 3px 0; }
 #hud .desafios .estrela { color: rgba(255,255,255,0.3); margin-right: 10px; }

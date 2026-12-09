@@ -31,6 +31,7 @@ export class Hud {
   private feed = el('div', 'feed');
   private ajuda = el('div', 'ajuda');
   private desafios = el('div', 'desafios');
+  private equilibrio = el('div', 'equilibrio', '<div class="rotulo">Equilíbrio · W S</div><div class="trilho"><div class="agulha"></div></div>');
   private mapaFundo: HTMLCanvasElement | null = null;
   private mapaEscala = { x0: 0, z0: 0, k: 1, ox: 0, oz: 0 };
   private ultimaLista = '';
@@ -56,7 +57,7 @@ export class Hud {
     this.mapa.width = 420;
     this.mapa.height = 420;
     this.combo.innerHTML = '<div class="mult"></div><div class="pts"></div><div class="janela"><div></div></div><div class="nomes"></div>';
-    this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda, this.desafios);
+    this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda, this.desafios, this.equilibrio);
     window.addEventListener('resize', () => this.redimensionar());
     this.redimensionar();
   }
@@ -197,6 +198,12 @@ export class Hud {
       lc.globalAlpha = 1;
     }
     this.turbo.style.opacity = j.turbo > 0 ? '1' : '0';
+    this.equilibrio.style.display = j.empinando ? '' : 'none';
+    if (j.empinando) {
+      const ag = this.equilibrio.querySelector('.agulha') as HTMLElement;
+      ag.style.left = `${((j.equilibrio + 1) / 2) * 100}%`;
+      ag.style.background = Math.abs(j.equilibrio) > 0.7 ? '#ff3b1f' : '#ffc21a';
+    }
     if (this.tempoAjuda > 0) {
       this.tempoAjuda -= dt;
       if (this.tempoAjuda <= 0) this.ajuda.style.opacity = '0';
@@ -206,7 +213,7 @@ export class Hud {
   /** painel de desafios: aparece na contagem e some depois da largada */
   atualizarDesafios(c: Corrida, estrelas: string[], chave: (id: string) => string) {
     const mostrar = c.fase === 'contagem' || c.tempo < 3.5;
-    this.desafios.style.opacity = mostrar ? '1' : '0';
+    this.desafios.style.display = mostrar ? '' : 'none';
     if (!mostrar) return;
     this.desafios.innerHTML = `<div class="rotulo">Desafios desta pista</div>` + c.desafios
       .map((d) => `<div class="${estrelas.includes(chave(d.id)) ? 'feito' : ''}"><span class="estrela">★</span>${d.texto}</div>`)

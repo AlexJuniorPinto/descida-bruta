@@ -52,8 +52,10 @@ export class CameraJogo {
     }
     const f = new THREE.Vector3(Math.sin(this.rumoSuave), 0, Math.cos(this.rumoSuave));
     const alvo = p.estado === 'caido' ? p.visual.piloto.getWorldPosition(new THREE.Vector3()) : p.pos;
-    const dist = 4.6 + clamp(vel / 22, 0, 1) * 1.2;
-    const alt = 1.9 + clamp(vel / 22, 0, 1) * 0.3;
+    // salto grande: a camera abre e sobe para mostrar a altura
+    const voo = !p.noChao && p.estado !== 'caido' ? clamp((p.tempoAr - 0.3) * 2.2, 0, 1.6) : 0;
+    const dist = 4.6 + clamp(vel / 22, 0, 1) * 1.2 + voo;
+    const alt = 1.9 + clamp(vel / 22, 0, 1) * 0.3 + voo * 0.7;
     const desejado = new THREE.Vector3(alvo.x - f.x * dist, alvo.y + alt, alvo.z - f.z * dist);
     // nao entra no chao
     const hc = pista.consultar(desejado.x, desejado.z, this.dica).h + 0.8;

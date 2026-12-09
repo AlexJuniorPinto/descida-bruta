@@ -106,6 +106,11 @@ export class Piloto {
   quedas = 0;
   derrubadas = 0;
   usouAtalho = false;
+  // empinada (manual): equilibrio de -1 a 1, passou disso perde o combo
+  empinando = false;
+  equilibrio = 0;
+  private tempoEmpinada = 0;
+  private pontosEmpinada = 0;
 
   // ar e manobras
   tempoAr = 0;
@@ -329,10 +334,30 @@ export class Piloto {
     const aspereza = this.q.aspereza;
     const grip = (fora ? 0.78 : 1) * at.aderencia * (this.q.caminho >= 0 ? 1 : 1) * (pista.def.mundo === 'neve' && !fora ? 0.86 : 1);
 
+    // ---- empinada: segura L no chao; W abaixa a frente, S levanta ----
+    const querEmpinar = c.botoes[2] && this.estado === 'correndo';
+    if (querEmpinar && !this.empinando && Math.abs(this.v) > 4 && this.socoFase < 0) {
+      this.empinando = true;
+      this.equilibrio = (Math.random() - 0.5) * 0.2;
+      this.tempoEmpinada = 0;
+      this.pontosEmpinada = 0;
+      m.emitir({ tipo: 'manobra', piloto: this, nome: 'Empinada', pontos: 100 });
+    }
+    if (this.empinando) {
+      if (!querEmpinar) this.terminarEmpinada(m, true);
+      else {
+        // instavel de proposito: o desvio cresce sozinho e a ladeira puxa a frente
+        this.equilibrio += (this.equilibrio * 1.35 + (Math.random() - 0.5) * 1.2 - this.arfagem * 0.5) * dt - c.inclinar * 2.6 * dt;
+        this.tempoEmpinada += dt;
+        this.pontosEmpinada += 110 * dt * (1 + this.tempoEmpinada * 0.2);
+        if (Math.abs(this.equilibrio) > 1) this.terminarEmpinada(m, false);
+      }
+    }
+
     // ---- forcas ----
     let a = -G * sinA;
     const correndo = this.estado === 'correndo';
-    if (correndo && c.pedalar) {
+    if (correndo && c.pedalar && !this.empinando) {
       const forte = c.sprint && this.folego > 1;
       const teto = forte ? 21 : 15;
       a += (forte ? 6.2 : 3.6) * at.aceleracao * clamp(1 - this.v / (teto * at.velocidade), 0, 1) + (forte ? 0.6 : 0.3);
@@ -341,7 +366,7 @@ export class Piloto {
     const arrasto = 0.0062 / at.velocidade;
     a -= arrasto * this.v * Math.abs(this.v);
     a -= (0.22 + aspereza * 1.9) * Math.sign(this.v);
-    if (c.frear || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : 8) * Math.sign(this.v);
+    if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : 8) * Math.sign(this.v);
     this.v += a * dt;
     if (this.v < 0) this.v = Math.max(this.v, -1.5);
     if (!correndo && this.estado !== 'chegou') this.v = 0;
@@ -351,7 +376,7 @@ export class Piloto {
     const vAbs = Math.abs(this.v);
     const taxa = 2.6 / (1 + vAbs / 11);
     let w = -this.virarSuave * taxa * clamp(vAbs / 2.5, 0, 1);
-    const derrapa = c.frear && Math.abs(c.virar) > 0.4 && vAbs > 6;
+    const derrapa = c.frear && !this.empinando && Math.abs(c.virar) > 0.4 && vAbs > 6;
     if (derrapa) {
       w *= 1.65;
       this.v -= 2.2 * dt * Math.sign(this.v);
@@ -440,7 +465,7 @@ export class Piloto {
     else this.sMax = Math.max(this.sMax, this.s);
 
     // janela de combo correndo no chao
-    if (this.combo > 0) {
+    if (this.combo > 0 && !this.empinando) {
       this.janelaCombo -= dt;
       if (this.janelaCombo <= 0) this.fecharCombo(m);
     }
@@ -453,7 +478,32 @@ export class Piloto {
     }
   }
 
+  private terminarEmpinada(m: Mundo, ok: boolean) {
+    this.empinando = false;
+    if (ok && this.pontosEmpinada >= 40) {
+      const rep = this.usadasCombo.get('Empinada') ?? 0;
+      const pts = Math.round(this.pontosEmpinada * Math.pow(0.7, rep));
+      this.usadasCombo.set('Empinada', rep + 1);
+      this.combo++;
+      this.pontosCombo += pts;
+      this.nomesCombo.push('Empinada');
+      this.janelaCombo = 2.8;
+      this.adrenalina = Math.min(100, this.adrenalina + pts / 60);
+      m.emitir({ tipo: 'pouso', piloto: this, pontos: pts, mult: this.combo, perfeito: false, nomes: ['Empinada'] });
+    } else if (!ok) {
+      // perdeu o equilibrio: nao cai, mas a frente bate e o combo vai embora
+      this.v *= 0.75;
+      this.compressao = 0.8;
+      if (this.combo > 0) m.emitir({ tipo: 'combo_perdido', piloto: this });
+      this.combo = 0;
+      this.pontosCombo = 0;
+      this.nomesCombo = [];
+      this.usadasCombo.clear();
+    }
+  }
+
   private decolar(nx: number, nz: number, vh: number, vy: number, m: Mundo) {
+    if (this.empinando) this.terminarEmpinada(m, true);
     if (vy > 7 || vh > 30) ((globalThis as any).__dbg ??= []).push({ n: this.def.nome, s: +this.s.toFixed(1), vy: +vy.toFixed(1), vh: +vh.toFixed(1), v: +this.v.toFixed(1), arf: +this.arfagem.toFixed(2), vyChao: +this.vyChao.toFixed(1), est: this.estado });
     this.noChao = false;
     this.pos.x = nx;
@@ -681,6 +731,7 @@ export class Piloto {
   cair(m: Mundo, motivo: string) {
     if (this.estado === 'caido') return;
     this.estado = 'caido';
+    this.empinando = false;
     this.motivoQueda = motivo;
     this.tempoCaido = 0;
     this.quedas++;
@@ -762,6 +813,7 @@ export class Piloto {
     this.visual.piloto.position.set(0, 1, 0);
     this.visual.piloto.rotation.set(0, 0, 0);
     this.visual.corpo.rotation.set(0, 0, 0);
+    this.visual.corpo.position.set(0, 0, 0);
   }
 
   atualizarVisual(dt: number, c: Comandos) {
@@ -778,10 +830,17 @@ export class Piloto {
     vis.raiz.position.copy(this.pos);
     vis.raiz.rotation.set(0, this.rumo, 0);
     const corpo = vis.corpo;
-    if (this.noChao) {
+    if (this.noChao && this.empinando) {
+      // empinada gira em torno do eixo de tras, nao do meio da bike
+      const ang = 0.42 + this.equilibrio * 0.32;
+      corpo.position.set(0, Math.sin(ang) * 0.6, -(1 - Math.cos(ang)) * 0.6);
+      corpo.rotation.set(-this.arfagem - ang, 0, this.inclinacaoVis * 0.5, 'YXZ');
+    } else if (this.noChao) {
+      corpo.position.set(0, 0, 0);
       // +X e a esquerda: rolagem positiva levanta a esquerda, entao curva a direita e positiva
       corpo.rotation.set(-this.arfagem, 0, -this.rolagemChao * 0.5 + this.inclinacaoVis, 'YXZ');
     } else {
+      corpo.position.set(0, 0, 0);
       corpo.rotation.set(-(this.arfagemAr + this.mortal), this.giro, 0, 'YXZ');
     }
     corpo.updateMatrix();
