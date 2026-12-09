@@ -209,11 +209,18 @@ export class Visual {
   private tC = new THREE.Vector3();
   private yUp = new THREE.Vector3(0, 1, 0);
 
-  private osso(o: THREE.Object3D, a: V, b: V) {
+  /** poe a peca entre a e b; com 'base' (comprimento da peca), estica ate cobrir o vao */
+  private osso(o: THREE.Object3D, a: V, b: V, base = 0) {
     o.position.copy(a).add(b).multiplyScalar(0.5);
-    this.tA.copy(b).sub(a).normalize();
+    this.tA.copy(b).sub(a);
+    const len = this.tA.length();
+    this.tA.multiplyScalar(1 / (len || 1));
     o.quaternion.setFromUnitVectors(this.yUp, this.tA);
+    if (base > 0) o.scale.set(1, Math.max(0.6, len / base), 1);
   }
+
+  private pivoBike = new THREE.Vector3(0, 0.85, 0);
+  private qBike = new THREE.Quaternion();
 
   /** dois ossos de A ate T, dobrando para o lado de 'dica' */
   private ik(a: V, t: V, l1: number, l2: number, dica: V, saidaJunta: V) {
@@ -245,7 +252,10 @@ export class Visual {
     // a bike gira em relacao ao corpo nas manobras de tabletop
     const br = alv?.bike;
     this.bike.rotation.set((br?.[0] ?? 0) * w, (br?.[1] ?? 0) * w, (br?.[2] ?? 0) * w);
-    this.bike.position.y = -e.compressao * 0.06;
+    // gira em torno do quadril, nao do chao: no tabletop a bike deita do lado do piloto
+    this.qBike.setFromEuler(this.bike.rotation);
+    this.bike.position.copy(this.pivoBike).sub(this.pivoBike.clone().applyQuaternion(this.qBike));
+    this.bike.position.y -= e.compressao * 0.06;
     this.bike.updateMatrix();
     this.bm.copy(this.bike.matrix);
 
@@ -259,11 +269,11 @@ export class Visual {
     peito.x -= Math.sin(e.inclinacao) * 0.18;
 
     // tronco e quadril
-    this.osso(this.tronco, quadril.clone().add(v3(0, 0.08, 0.02)), peito.clone().add(v3(0, 0.08, 0)));
+    this.osso(this.tronco, quadril.clone().add(v3(0, 0.08, 0.02)), peito.clone().add(v3(0, 0.08, 0)), 0.42);
     this.quadril.position.copy(quadril);
     this.quadril.quaternion.copy(this.tronco.quaternion);
     const cabecaC = peito.clone().add(v3(0, 0.27, 0.1));
-    this.osso(this.pescoco, peito.clone().add(v3(0, 0.12, 0.03)), cabecaC);
+    this.osso(this.pescoco, peito.clone().add(v3(0, 0.12, 0.03)), cabecaC, 0.16);
     this.cabeca.position.copy(cabecaC);
     this.cabeca.rotation.set(0.15, 0, -e.inclinacao * 0.5);
 
