@@ -123,8 +123,7 @@ export class Hud {
     this.ajuda.style.opacity = '1';
   }
 
-  atualizar(dt: number, c: Corrida) {
-    const j = c.jogador;
+  atualizar(dt: number, c: Corrida, j = c.jogador) {
     const cls = c.classificacao();
     const pos = cls.indexOf(j) + 1;
     if (c.config.modo === 'relogio') this.pos.innerHTML = '<small>CONTRA O RELÓGIO</small>';

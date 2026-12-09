@@ -13,6 +13,8 @@ import { desafiosDa, type Desafio } from './desafios';
 export interface ConfigCorrida {
   modo: 'carreira' | 'rapida' | 'relogio';
   jogador: { def: DefPiloto; bike: DefBike; at: Atributos };
+  /** duelo em tela dividida */
+  jogador2?: { def: DefPiloto; bike: DefBike; at: Atributos };
   rivais: { def: DefPiloto; bike: DefBike; at: Atributos }[];
   nivel: number;
 }
@@ -36,7 +38,10 @@ const PASSO = 1 / 120;
 export class Corrida implements Mundo {
   pilotos: Piloto[] = [];
   jogador!: Piloto;
+  jogador2: Piloto | null = null;
+  humanos: Piloto[] = [];
   ias: IA[] = [];
+  private iaDe = new Map<Piloto, IA>();
   eventos: Evento[] = [];
   particulas: Particulas;
   tempo = -3.6; // negativo = contagem
@@ -51,7 +56,8 @@ export class Corrida implements Mundo {
   foraDoPercurso = 0;
   private comandosJogador: Comandos = comandosVazios();
   /** apertos (soco, turbo, garrafa) guardados ate o proximo passo de fisica */
-  private pendente = { socoE: false, socoD: false, turbo: false, arremessar: false };
+  private pendentes = [0, 1].map(() => ({ socoE: false, socoD: false, turbo: false, arremessar: false }));
+  private pedalAntes = [false, false];
   desafios: Desafio[];
   /** gravacao desta descida (contra o relogio) e o fantasma do recorde */
   gravacao: number[] = [];
@@ -69,20 +75,28 @@ export class Corrida implements Mundo {
     cena.add(this.particulas.obj);
     this.modeloGarrafa = modelos.garrafa;
     this.desafios = desafiosDa(pista.def, config.modo);
-    const todos = [config.jogador, ...config.rivais];
+    const todos = [config.jogador, ...(config.jogador2 ? [config.jogador2] : []), ...config.rivais];
+    const nHum = config.jogador2 ? 2 : 1;
     todos.forEach((t, i) => {
       const vis = new Visual(modelos.bike, modelos.piloto, { quadro: t.bike.cor, camisa: t.def.camisa, calca: t.def.calca, capacete: t.def.capacete }, i + 1);
       cena.add(vis.raiz);
-      const p = new Piloto(t.def, t.bike, t.at, vis, i === 0, i + 1);
+      const p = new Piloto(t.def, t.bike, t.at, vis, i < nHum, i + 1);
+      if (i < nHum) p.indice = i;
       // grade: duas filas de tres, o jogador sai do meio da segunda (tem que passar gente)
-      const ordem = [4, 0, 1, 2, 3, 5];
+      const ordem = nHum === 2 ? [4, 3, 0, 1, 2, 5] : [4, 0, 1, 2, 3, 5];
       const pos = ordem[i] ?? i;
       const fila = Math.floor(pos / 3);
       const col = (pos % 3) - 1;
       p.colocar(pista, 10 - fila * 3.2, col * 3.4);
       this.pilotos.push(p);
       if (i === 0) this.jogador = p;
-      else this.ias.push(new IA(p, config.nivel, pista.def.semente * 31 + i * 7, pista));
+      if (i === 1 && nHum === 2) this.jogador2 = p;
+      if (i < nHum) this.humanos.push(p);
+      else {
+        const ia = new IA(p, config.nivel, pista.def.semente * 31 + i * 7, pista);
+        this.ias.push(ia);
+        this.iaDe.set(p, ia);
+      }
     });
   }
   private modeloGarrafa: ModeloCompilado;
@@ -162,6 +176,11 @@ export class Corrida implements Mundo {
     });
   }
 
+  /** o humano mais adiantado: e com ele que o elastico da IA se mede */
+  liderHumano(): Piloto {
+    return this.humanos.reduce((a, b) => (b.s > a.s ? b : a), this.humanos[0]);
+  }
+
   posicaoDe(p: Piloto) {
     return this.classificacao().indexOf(p) + 1;
   }
@@ -169,13 +188,17 @@ export class Corrida implements Mundo {
   atualizar(dt: number, entrada: Entrada | null) {
     dt = Math.min(dt, 1 / 20);
     this.tempo += dt;
-    const cj = entrada ? entrada.comandos(this.jogador.noAr) : comandosVazios();
+    const duelo = this.humanos.length > 1;
+    const cmds = this.humanos.map((h, k) => (entrada ? entrada.comandos(h.noAr, k, duelo) : comandosVazios()));
     // bordas: guardadas ate o primeiro passo fixo (num quadro de 144 Hz pode nao haver passo)
-    const pd = this.pendente;
-    pd.socoE ||= cj.socoE;
-    pd.socoD ||= cj.socoD;
-    pd.turbo ||= cj.turbo;
-    pd.arremessar ||= cj.arremessar;
+    cmds.forEach((cj, k) => {
+      const pd = this.pendentes[k];
+      pd.socoE ||= cj.socoE;
+      pd.socoD ||= cj.socoD;
+      pd.turbo ||= cj.turbo;
+      pd.arremessar ||= cj.arremessar;
+    });
+    const cj = cmds[0];
     this.comandosJogador = cj;
 
     if (this.fase === 'contagem') {
@@ -184,8 +207,10 @@ export class Corrida implements Mundo {
         this.ultimaContagem = seg;
         this.eventos.push({ tipo: 'item', piloto: this.jogador, item: seg === 0 ? 'vai' : `contagem${seg}` });
       }
-      if (this.tempo > -0.6 && cj.pedalar) this.pedalAntesDoVai = true;
-      if (this.tempo < -0.6 && cj.pedalar) this.pedalAntesDoVai = false;
+      cmds.forEach((c, k) => {
+        if (this.tempo > -0.6 && c.pedalar) this.pedalAntes[k] = true;
+        if (this.tempo < -0.6 && c.pedalar) this.pedalAntes[k] = false;
+      });
       if (this.tempo >= 0) {
         this.fase = 'correndo';
         for (const p of this.pilotos) {
@@ -193,11 +218,13 @@ export class Corrida implements Mundo {
           if (!p.ehJogador) p.v = 2 + Math.random() * 2.5;
         }
         // largada perfeita: comecou a pedalar no ultimo meio segundo da contagem
-        if (this.pedalAntesDoVai) {
-          this.jogador.v = 8.5;
-          this.largadaPerfeita = true;
-          this.jogador.adrenalina = Math.min(100, this.jogador.adrenalina + 15);
-        }
+        this.humanos.forEach((h, k) => {
+          if (!this.pedalAntes[k]) return;
+          h.v = 8.5;
+          h.largadaPerfeita = true;
+          h.adrenalina = Math.min(100, h.adrenalina + 15);
+        });
+        this.largadaPerfeita = this.jogador.largadaPerfeita;
       }
     }
 
@@ -209,11 +236,15 @@ export class Corrida implements Mundo {
         const p = this.pilotos[i];
         let c: Comandos;
         if (p.ehJogador) {
-          c = { ...cj, botoes: cj.botoes, socoE: pd.socoE, socoD: pd.socoD, turbo: pd.turbo, arremessar: pd.arremessar };
+          const k = p.indice;
+          const pd = this.pendentes[k];
+          const ck = cmds[k];
+          c = { ...ck, botoes: ck.botoes, socoE: pd.socoE, socoD: pd.socoD, turbo: pd.turbo, arremessar: pd.arremessar };
           pd.socoE = pd.socoD = pd.turbo = pd.arremessar = false;
         } else {
-          this.ias[i - 1].podeBrigar = this.tempo > 4;
-          c = this.ias[i - 1].pensar(PASSO, this.pista, this.jogador, this.pilotos);
+          const ia = this.iaDe.get(p)!;
+          ia.podeBrigar = this.tempo > 4;
+          c = ia.pensar(PASSO, this.pista, this.liderHumano(), this.pilotos);
           if (!primeiro) {
             c = { ...c, socoE: false, socoD: false, turbo: false, arremessar: false };
           }
@@ -234,7 +265,7 @@ export class Corrida implements Mundo {
         p.tempoChegada = this.tempo;
         p.fecharCombo(this);
         this.eventos.push({ tipo: 'chegada', piloto: p });
-        if (p.ehJogador) {
+        if (p.ehJogador && this.humanos.every((h) => h.estado === 'chegou')) {
           this.fase = 'fim';
           this.tempoFim = 0;
         }
@@ -244,15 +275,17 @@ export class Corrida implements Mundo {
     if (this.fase === 'fim') this.tempoFim += dt;
 
     // fora do percurso: longe da pista e fora de atalho
-    const j = this.jogador;
-    if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 55) {
-      this.foraDoPercurso += dt;
-      if (this.foraDoPercurso > 1.6) {
-        this.foraDoPercurso = 0;
-        j.renascer(this.pista);
-        this.eventos.push({ tipo: 'item', piloto: j, item: 'renasceu' });
-      }
-    } else this.foraDoPercurso = 0;
+    for (const j of this.humanos) {
+      if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 55) {
+        j.foraTempo += dt;
+        if (j.foraTempo > 1.6) {
+          j.foraTempo = 0;
+          j.renascer(this.pista);
+          this.eventos.push({ tipo: 'item', piloto: j, item: 'renasceu' });
+        }
+      } else j.foraTempo = 0;
+    }
+    this.foraDoPercurso = this.jogador.foraTempo;
     for (const p of this.pilotos) {
       if (!p.ehJogador && p.estado === 'correndo' && p.q.caminho < 0 && p.q.dist > 40) p.renascer(this.pista);
     }

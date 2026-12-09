@@ -77,7 +77,7 @@ export class Cenario {
     this.paleta = PALETAS[pista.def.mundo];
   }
 
-  atualizar(dt: number, cam: THREE.Vector3, alvo: THREE.Vector3) {
+  atualizar(dt: number, cam: THREE.Vector3, alvo: THREE.Vector3, cam2?: THREE.Vector3) {
     this.tempo += dt;
     // sombra acompanha o jogador: caixa pequena, sombra nitida
     this.sol.position.set(alvo.x + 40, alvo.y + 70, alvo.z + 25);
@@ -85,7 +85,8 @@ export class Cenario {
     this.sol.target.updateMatrixWorld();
     const longe = this.paleta.neblinaLonge + 90;
     for (const b of this.blocos) {
-      const d = Math.hypot(b.cx - cam.x, b.cz - cam.z);
+      // no duelo vale a camera mais perto: cada metade da tela ve o seu detalhe
+      const d = Math.min(Math.hypot(b.cx - cam.x, b.cz - cam.z), cam2 ? Math.hypot(b.cx - cam2.x, b.cz - cam2.z) : Infinity);
       if (b.longe) {
         const perto = d < 95;
         b.obj.visible = perto;

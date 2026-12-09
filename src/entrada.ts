@@ -29,10 +29,22 @@ export class Entrada {
     return this.apertadasQuadro.has(c);
   }
 
-  private pad(): Gamepad | null {
+  /** n-esimo controle conectado (0 = primeiro) */
+  private pad(n = 0): Gamepad | null {
     const l = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const g of l) if (g && g.connected) return g;
+    let k = 0;
+    for (const g of l) {
+      if (g && g.connected) {
+        if (k === n) return g;
+        k++;
+      }
+    }
     return null;
+  }
+  private padsAntes: boolean[][] = [[], []];
+  private padsAgora: boolean[][] = [[], []];
+  private padApertouN(n: number, i: number) {
+    return !!this.padsAgora[n]?.[i] && !this.padsAntes[n]?.[i];
   }
 
   /** botao do controle apertado neste quadro (borda) */
@@ -45,6 +57,11 @@ export class Entrada {
     this.padAntes = this.padAgora;
     const g = this.pad();
     this.padAgora = g ? g.buttons.map((b) => b.pressed) : [];
+    for (let n = 0; n < 2; n++) {
+      this.padsAntes[n] = this.padsAgora[n];
+      const gn = this.pad(n);
+      this.padsAgora[n] = gn ? gn.buttons.map((b) => b.pressed) : [];
+    }
     if (g && this.padAgora.some((b) => b)) this.usandoControle = true;
   }
 
@@ -76,23 +93,46 @@ export class Entrada {
     return this.apertou('Escape') || this.apertou('KeyP') || this.padApertou(9);
   }
 
-  comandos(noAr: boolean): Comandos {
+  /**
+   * Comandos de um jogador. Sozinho, o teclado inteiro e o primeiro controle sao dele.
+   * No duelo, o jogador 1 fica com WASD (sem as setas) e o primeiro controle; o jogador 2
+   * com as setas e o teclado numerico, ou com o segundo controle.
+   */
+  comandos(noAr: boolean, jogador = 0, duelo = false): Comandos {
     const c = comandosVazios();
     const t = (k: string) => this.teclas.has(k);
     const ap = (k: string) => this.apertadasQuadro.has(k);
-    let virar = (t('KeyD') || t('ArrowRight') ? 1 : 0) - (t('KeyA') || t('ArrowLeft') ? 1 : 0);
-    let incl = (t('KeyW') || t('ArrowUp') ? 1 : 0) - (t('KeyS') || t('ArrowDown') ? 1 : 0);
-    c.pedalar = t('KeyW') || t('ArrowUp');
-    c.frear = t('KeyS') || t('ArrowDown');
-    c.sprint = t('ShiftLeft') || t('ShiftRight');
-    c.pular = t('Space');
-    c.socoE = ap('KeyQ');
-    c.socoD = ap('KeyE');
-    c.turbo = ap('KeyF');
-    c.arremessar = ap('KeyR');
-    c.botoes = [t('KeyJ'), t('KeyK'), t('KeyL'), t('KeyI')];
+    let virar: number;
+    let incl: number;
+    if (jogador === 1) {
+      virar = (t('ArrowRight') ? 1 : 0) - (t('ArrowLeft') ? 1 : 0);
+      incl = (t('ArrowUp') ? 1 : 0) - (t('ArrowDown') ? 1 : 0);
+      c.pedalar = t('ArrowUp');
+      c.frear = t('ArrowDown');
+      c.sprint = t('ShiftRight') || t('NumpadAdd');
+      c.pular = t('Numpad0');
+      c.socoE = ap('Numpad1');
+      c.socoD = ap('Numpad3');
+      c.turbo = ap('NumpadEnter');
+      c.arremessar = ap('NumpadDecimal');
+      c.botoes = [t('Numpad4'), t('Numpad5'), t('Numpad6'), t('Numpad8')];
+    } else {
+      const setas = !duelo;
+      virar = (t('KeyD') || (setas && t('ArrowRight')) ? 1 : 0) - (t('KeyA') || (setas && t('ArrowLeft')) ? 1 : 0);
+      incl = (t('KeyW') || (setas && t('ArrowUp')) ? 1 : 0) - (t('KeyS') || (setas && t('ArrowDown')) ? 1 : 0);
+      c.pedalar = t('KeyW') || (setas && t('ArrowUp'));
+      c.frear = t('KeyS') || (setas && t('ArrowDown'));
+      c.sprint = t('ShiftLeft') || (setas && t('ShiftRight'));
+      c.pular = t('Space');
+      c.socoE = ap('KeyQ');
+      c.socoD = ap('KeyE');
+      c.turbo = ap('KeyF');
+      c.arremessar = ap('KeyR');
+      c.botoes = [t('KeyJ'), t('KeyK'), t('KeyL'), t('KeyI')];
+    }
+    const padApertou = (i: number) => (jogador === 0 && !duelo ? this.padApertou(i) : this.padApertouN(jogador, i));
 
-    const g = this.pad();
+    const g = this.pad(jogador);
     if (g) {
       const b = (i: number) => !!g.buttons[i]?.pressed;
       const val = (i: number) => g.buttons[i]?.value ?? 0;
@@ -112,14 +152,14 @@ export class Entrada {
         c.pedalar = c.pedalar || val(7) > 0.25;
         c.frear = c.frear || val(6) > 0.25;
         c.sprint = c.sprint || b(5);
-        c.arremessar = c.arremessar || this.padApertou(4);
+        c.arremessar = c.arremessar || padApertou(4);
         // L3 empina no chao
         c.botoes = [c.botoes[0], c.botoes[1], c.botoes[2] || b(10), c.botoes[3]];
       }
       c.pular = c.pular || b(0);
-      c.socoE = c.socoE || this.padApertou(2);
-      c.socoD = c.socoD || this.padApertou(1);
-      c.turbo = c.turbo || this.padApertou(3);
+      c.socoE = c.socoE || padApertou(2);
+      c.socoD = c.socoD || padApertou(1);
+      c.turbo = c.turbo || padApertou(3);
     }
     c.virar = Math.max(-1, Math.min(1, virar));
     c.inclinar = Math.max(-1, Math.min(1, incl));

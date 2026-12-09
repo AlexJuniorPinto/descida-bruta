@@ -76,6 +76,10 @@ export class Piloto {
   at: Atributos;
   visual: Visual;
   ehJogador: boolean;
+  /** 0 ou 1 para jogador humano, -1 para a IA */
+  indice = -1;
+  largadaPerfeita = false;
+  foraTempo = 0;
   numero: number;
 
   pos = new THREE.Vector3();

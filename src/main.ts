@@ -33,6 +33,9 @@ class Jogo {
   entrada = new Entrada();
   ui = document.getElementById('ui')!;
   hud = new Hud();
+  /** duelo: segundo HUD e segunda camera, metade de baixo da tela */
+  hud2 = new Hud();
+  camera2!: CameraJogo;
   menu: Menu;
   save: Save = carregar();
   estado: Estado = 'boot';
@@ -62,8 +65,10 @@ class Jogo {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new CameraJogo(window.innerWidth / window.innerHeight);
-    this.ui.append(this.hud.raiz);
+    this.camera2 = new CameraJogo(window.innerWidth / window.innerHeight);
+    this.ui.append(this.hud.raiz, this.hud2.raiz);
     this.hud.mostrar(false);
+    this.hud2.mostrar(false);
     this.menu = new Menu(this.ui);
     window.addEventListener('resize', () => {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -119,10 +124,21 @@ class Jogo {
     await this.esperarQuadro();
     if (this.mundo) {
       this.cena.remove(this.mundo.cenario.grupo);
+      // libera buffers e texturas do mundo anterior; o que o cache do motor ainda usar
+      // volta para a GPU sozinho no proximo desenho
+      const texturas = new Set<THREE.Texture>();
       this.mundo.cenario.grupo.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) m.geometry?.dispose();
+        if (!m.isMesh && !(o as THREE.Points).isPoints) return;
+        m.geometry?.dispose();
+        (m as THREE.InstancedMesh).dispose?.();
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mt of mats) {
+          const map = (mt as THREE.MeshBasicMaterial)?.map;
+          if (map && (map as THREE.CanvasTexture).isCanvasTexture) texturas.add(map);
+        }
       });
+      texturas.forEach((t) => t.dispose());
       this.mundo = null;
     }
     const pista = new Pista(def);
@@ -169,8 +185,31 @@ class Jogo {
       this.menu.atualizar(this.entrada);
       this.voarMenu(dtReal);
     }
-    this.renderer.render(this.cena, this.camera.cam);
+    if (this.duelo && this.estado !== 'titulo' && this.estado !== 'menu') this.renderDividido();
+    else {
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      this.camera.cam.aspect = window.innerWidth / window.innerHeight;
+      this.camera.cam.updateProjectionMatrix();
+      this.renderer.render(this.cena, this.camera.cam);
+    }
     this.entrada.fimQuadro();
+  }
+
+  /** duelo: jogador 1 em cima, jogador 2 embaixo, cada um com sua camera */
+  private renderDividido() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const r = this.renderer;
+    r.setScissorTest(true);
+    for (const [cam, y] of [[this.camera, h / 2], [this.camera2, 0]] as [CameraJogo, number][]) {
+      r.setViewport(0, y, w, h / 2);
+      r.setScissor(0, y, w, h / 2);
+      cam.cam.aspect = w / (h / 2);
+      cam.cam.updateProjectionMatrix();
+      r.render(this.cena, cam.cam);
+    }
+    r.setScissorTest(false);
   }
 
   /** camera passeando pela pista atras dos menus */
@@ -200,10 +239,17 @@ class Jogo {
     this.tratarEventos(c.eventos);
     c.eventos.length = 0;
     const j = c.jogador;
-    this.camera.atualizar(dtReal, j, m.pista, j.turbo > 0);
-    m.cenario.atualizar(dt, this.camera.cam.position, j.pos);
-    this.hud.atualizar(dtReal, c);
-    this.hud.atualizarDesafios(c, this.save.estrelas, (id) => chaveEstrela(c.pista.def.id, c.config.modo, id));
+    if (c.fase === 'contagem' && c.tempo < -1.0) this.camera.abertura((c.tempo + 3.6) / 2.6, j, m.pista);
+    else this.camera.atualizar(dtReal, j, m.pista, j.turbo > 0);
+    const j2 = c.jogador2;
+    if (j2) {
+      if (c.fase === 'contagem' && c.tempo < -1.0) this.camera2.abertura((c.tempo + 3.6) / 2.6, j2, m.pista);
+      else this.camera2.atualizar(dtReal, j2, m.pista, j2.turbo > 0);
+      this.hud2.atualizar(dtReal, c, j2);
+    }
+    m.cenario.atualizar(dt, this.camera.cam.position, j.pos, j2 ? this.camera2.cam.position : undefined);
+    this.hud.atualizar(dtReal, c, j);
+    if (!j2) this.hud.atualizarDesafios(c, this.save.estrelas, (id) => chaveEstrela(c.pista.def.id, c.config.modo, id));
     this.dicaDeContexto(c);
     // torcida: perto dos saltos e da chegada
     const ob = m.pista.obstaculoEm(j.s);
@@ -214,6 +260,19 @@ class Jogo {
       this.resultadoMostrado = true;
       this.mostrarResultado();
     }
+  }
+
+  get duelo() {
+    return !!this.corrida?.jogador2;
+  }
+  hudDe(p: { indice: number }) {
+    return p.indice === 1 ? this.hud2 : this.hud;
+  }
+  camDe(p: { indice: number }) {
+    return p.indice === 1 ? this.camera2 : this.camera;
+  }
+  hudsAtivos() {
+    return this.duelo ? [this.hud, this.hud2] : [this.hud];
   }
 
   /** ensina na hora em que serve: antes do primeiro salto, da primeira vala, do atalho */
@@ -247,88 +306,93 @@ class Jogo {
   private tratarEventos(evs: Evento[]) {
     const c = this.corrida!;
     for (const e of evs) {
+      // cada jogador do duelo tem seu HUD e sua camera
+      const hp = 'piloto' in e ? this.hudDe(e.piloto) : this.hud;
+      const cp = 'piloto' in e ? this.camDe(e.piloto) : this.camera;
       switch (e.tipo) {
         case 'item': {
           if (!e.piloto.ehJogador) break;
           if (e.item.startsWith('contagem')) {
-            this.hud.popGrande(e.item.slice(8), '#fff', 150);
+            for (const h of this.hudsAtivos()) h.popGrande(e.item.slice(8), '#fff', 150);
             audio.bip();
           } else if (e.item === 'vai') {
-            this.hud.popGrande('VAI!', '#3dff8a', 170);
+            for (const h of this.hudsAtivos()) h.popGrande('VAI!', '#3dff8a', 170);
             audio.bip(true);
             audio.ligarMusica(true);
-            if (c.largadaPerfeita) {
-              setTimeout(() => this.hud.popAviso('LARGADA PERFEITA', '#ffc21a', 40), 400);
+            for (const h of c.humanos) {
+              if (h.largadaPerfeita) setTimeout(() => this.hudDe(h).popAviso('LARGADA PERFEITA', '#ffc21a', 40), 400);
             }
           } else if (e.item === 'folego') {
-            this.hud.popAviso('FÔLEGO CHEIO', '#2fa8ff');
+            hp.popAviso('FÔLEGO CHEIO', '#2fa8ff');
             audio.item(e.item);
           } else if (e.item === 'adrenalina') {
-            this.hud.popAviso('+ ADRENALINA', '#ff3b1f');
+            hp.popAviso('+ ADRENALINA', '#ff3b1f');
             audio.item(e.item);
           } else if (e.item === 'saude') {
-            this.hud.popAviso('+ SAÚDE', '#3dff8a');
+            hp.popAviso('+ SAÚDE', '#3dff8a');
             audio.item(e.item);
           } else if (e.item === 'garrafa') {
-            this.hud.popAviso('GARRAFA: APERTE R PARA ARREMESSAR', '#ffc21a', 26);
+            hp.popAviso(e.piloto.indice === 1 ? 'GARRAFA: NUM . ARREMESSA' : 'GARRAFA: APERTE R PARA ARREMESSAR', '#ffc21a', 26);
             audio.item(e.item);
           }
           break;
         }
         case 'manobra':
           if (e.piloto.ehJogador) {
-            this.hud.popManobra(e.nome, e.nome === 'VOO DO CONDOR' ? '#ffc21a' : '#fff', e.nome === 'VOO DO CONDOR' ? 64 : 40);
+            hp.popManobra(e.nome, e.nome === 'VOO DO CONDOR' ? '#ffc21a' : '#fff', e.nome === 'VOO DO CONDOR' ? 64 : 40);
             audio.manobra(e.pontos / 300);
           }
           break;
         case 'pouso':
           if (e.piloto.ehJogador) {
-            this.hud.popManobra(`+${formatarNumero(e.pontos)}${e.perfeito ? '  PERFEITO' : ''}`, '#ffc21a', 46);
+            hp.popManobra(`+${formatarNumero(e.pontos)}${e.perfeito ? '  PERFEITO' : ''}`, '#ffc21a', 46);
             audio.pousoManobra(e.mult, e.perfeito);
           }
           break;
         case 'queda':
           if (e.piloto.ehJogador) {
-            this.hud.popGrande('CAIU!', '#ff3b1f', 120);
-            this.hud.popAviso(e.motivo, '#fff', 30);
-            this.hud.piscarDano();
-            this.camera.tremer(1.6);
+            hp.popGrande('CAIU!', '#ff3b1f', 120);
+            hp.popAviso(e.motivo, '#fff', 30);
+            hp.piscarDano();
+            cp.tremer(1.6);
             audio.queda();
             this.lento(0.45, 0.5);
           } else if (e.piloto.pos.distanceTo(c.jogador.pos) < 40) {
             audio.queda();
-            this.hud.noticia(`<b>${e.piloto.def.nome}</b> caiu: ${e.motivo.toLowerCase()}`);
+            hp.noticia(`<b>${e.piloto.def.nome}</b> caiu: ${e.motivo.toLowerCase()}`);
           }
           break;
         case 'soco':
           if (e.alvo.ehJogador) {
             const f = FALAS[e.autor.def.id]?.bate;
-            if (f && Math.random() < 0.35) this.hud.noticia(`<b>${e.autor.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`);
-            this.hud.piscarDano();
-            this.camera.tremer(e.forte ? 1.2 : 0.7);
+            if (f && Math.random() < 0.35) this.hudDe(e.alvo).noticia(`<b>${e.autor.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`);
+            this.hudDe(e.alvo).piscarDano();
+            this.camDe(e.alvo).tremer(e.forte ? 1.2 : 0.7);
             audio.soco(e.forte);
-          } else if (e.autor.ehJogador) {
+          }
+          if (e.autor.ehJogador) {
             audio.soco(e.forte);
-            this.camera.tremer(0.35);
-            this.hud.popAviso(e.forte ? 'CHUTE!' : 'PANCADA!', '#ff3b1f', 34);
+            this.camDe(e.autor).tremer(0.35);
+            this.hudDe(e.autor).popAviso(e.forte ? 'CHUTE!' : 'PANCADA!', '#ff3b1f', 34);
             this.lento(0.3, 0.08);
           }
           break;
         case 'derrubou':
           if (e.autor.ehJogador) {
-            this.hud.popGrande('DERRUBOU!', '#ffc21a', 110);
-            this.hud.noticia(`Você derrubou <b>${e.alvo.def.nome}</b>`);
+            const h = this.hudDe(e.autor);
+            h.popGrande('DERRUBOU!', '#ffc21a', 110);
+            h.noticia(`Você derrubou <b>${e.alvo.def.nome}</b>`);
             const f = FALAS[e.alvo.def.id]?.cai;
-            if (f) setTimeout(() => this.hud.noticia(`<b>${e.alvo.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`), 900);
+            if (f) setTimeout(() => h.noticia(`<b>${e.alvo.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`), 900);
             this.lento(0.3, 0.45);
           } else {
-            this.hud.noticia(`<b>${e.autor.def.nome}</b> derrubou <b>${e.alvo.def.nome}</b>`);
+            for (const h of this.hudsAtivos()) h.noticia(`<b>${e.autor.def.nome}</b> derrubou <b>${e.alvo.def.nome}</b>`);
           }
           break;
         case 'turbo':
           if (e.piloto.ehJogador) {
             audio.turbo();
-            this.hud.popAviso('TURBO DE ADRENALINA', '#ffc21a', 36);
+            hp.popAviso('TURBO DE ADRENALINA', '#ffc21a', 36);
           }
           break;
         case 'arremesso':
@@ -337,7 +401,7 @@ class Jogo {
         case 'aterrissagem':
           if (e.piloto.ehJogador) {
             audio.pouso(e.impacto);
-            this.camera.tremer(Math.min(1.2, e.impacto / 14));
+            cp.tremer(Math.min(1.2, e.impacto / 14));
           }
           break;
         case 'pulo':
@@ -347,20 +411,20 @@ class Jogo {
           if (e.piloto.ehJogador) {
             const pos = c.posicaoDe(e.piloto);
             if (c.config.modo === 'relogio') {
-              this.hud.popGrande(formatarTempo(e.piloto.tempoChegada), '#fff', 100);
+              hp.popGrande(formatarTempo(e.piloto.tempoChegada), '#fff', 100);
               audio.vitoria();
             } else {
-              this.hud.popGrande(pos === 1 ? 'VITÓRIA!' : ORD(pos), pos <= 3 ? '#ffc21a' : '#fff', 140);
+              hp.popGrande(pos === 1 ? 'VITÓRIA!' : ORD(pos), pos <= 3 ? '#ffc21a' : '#fff', 140);
               if (pos <= 3) audio.vitoria();
               else audio.vaia();
             }
-            audio.ligarMusica(false);
+            if (c.fase === 'fim') audio.ligarMusica(false);
           } else {
-            this.hud.noticia(`<b>${e.piloto.def.nome}</b> cruzou a chegada`);
+            hp.noticia(`<b>${e.piloto.def.nome}</b> cruzou a chegada`);
           }
           break;
         case 'combo_perdido':
-          if (e.piloto.ehJogador) this.hud.popManobra('COMBO PERDIDO', '#ff3b1f', 32);
+          if (e.piloto.ehJogador) hp.popManobra('COMBO PERDIDO', '#ff3b1f', 32);
           break;
         case 'decolagem':
           break;
@@ -391,7 +455,13 @@ class Jogo {
     const c = this.corrida;
     if (!c) return null;
     const ia = autopiloto ? new IA(c.jogador, 1, 99, c.pista) : null;
-    const falsa = { comandos: () => (ia ? { ...ia.pensar(1 / 60, c.pista, c.jogador, c.pilotos) } : comandosVazios()) } as unknown as Entrada;
+    const ia2 = autopiloto && c.jogador2 ? new IA(c.jogador2, 1, 98, c.pista) : null;
+    const falsa = {
+      comandos: (_ar: boolean, k = 0) => {
+        const q = k === 1 ? ia2 : ia;
+        return q ? { ...q.pensar(1 / 60, c.pista, c.jogador, c.pilotos) } : comandosVazios();
+      },
+    } as unknown as Entrada;
     const quedas: string[] = [];
     for (let t = 0; t < seg; t += 1 / 60) {
       c.atualizar(1 / 60, falsa);
@@ -445,6 +515,16 @@ class Jogo {
     this.camera.modo = 'perseguir';
     this.hud.prepararMapa(this.mundo!.pista);
     this.hud.mostrar(true);
+    const dividido = !!config.jogador2;
+    this.hud.raiz.classList.toggle('metade', dividido);
+    this.hud.raiz.classList.toggle('cima', dividido);
+    this.hud2.raiz.classList.add('metade', 'baixo');
+    this.hud2.mostrar(dividido);
+    if (dividido) {
+      this.hud2.prepararMapa(this.mundo!.pista);
+      this.camera2.reiniciar();
+      this.camera2.modo = 'perseguir';
+    }
     this.esconderCarregando();
     this.estado = 'corrida';
     this.relogio.getDelta();
@@ -497,6 +577,7 @@ class Jogo {
     this.corrida?.destruir();
     this.corrida = null;
     this.hud.mostrar(false);
+    this.hud2.mostrar(false);
     audio.silenciarContinuo();
     audio.ligarMusica(false);
     this.menuPrincipal();
@@ -508,6 +589,11 @@ class Jogo {
     const j = c.jogador;
     this.estado = 'resultado';
     this.hud.mostrar(false);
+    this.hud2.mostrar(false);
+    if (c.jogador2) {
+      this.resultadoDuelo();
+      return;
+    }
     audio.silenciarContinuo();
     const res = c.resultados();
     const pos = res.findIndex((r) => r.piloto === j) + 1;
@@ -630,6 +716,43 @@ class Jogo {
     );
   }
 
+  private resultadoDuelo() {
+    const c = this.corrida!;
+    const res = c.resultados();
+    const j1 = c.jogador;
+    const j2 = c.jogador2!;
+    const p1 = res.findIndex((r) => r.piloto === j1) + 1;
+    const p2 = res.findIndex((r) => r.piloto === j2) + 1;
+    const vencedor = p1 < p2 ? 'Jogador 1' : 'Jogador 2';
+    audio.vitoria();
+    const tabela = res
+      .map((r, i) => `<tr class="${r.piloto.ehJogador ? 'voce' : ''}"><td>${i + 1}.</td><td>${r.piloto.def.nome}</td><td class="num">${r.estimado ? '~' : ''}${formatarTempo(r.tempo)}</td><td class="num">${formatarNumero(r.piloto.pontosManobra)}</td><td class="num">${r.piloto.derrubadas}</td></tr>`)
+      .join('');
+    const linha = (nome: string, p: typeof j1, pos: number) => `<div class="cartao"><div class="rotulo">${nome}</div><div class="chamada" style="font-size:44px;color:var(--amarelo)">${ORD(pos)}</div><div>Manobras ${formatarNumero(p.pontosManobra)} · derrubadas ${p.derrubadas} · quedas ${p.quedas} · maior voo ${p.maiorAr.toFixed(1).replace('.', ',')} s</div></div>`;
+    this.menu.mostrar(
+      `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
+        <div class="rotulo">${c.pista.def.nome} · duelo</div><h1 class="titulo-jogo" style="font-size:84px">${vencedor} <span>venceu</span></h1>
+        <div class="grade-2" style="margin-top:18px">${linha('Jogador 1', j1, p1)}${linha('Jogador 2', j2, p2)}</div>
+        <div class="grade-2" style="margin-top:16px;align-items:start">
+          <div class="cartao"><table class="tabela"><tr><th></th><th>Piloto</th><th>Tempo</th><th>Manobras</th><th>Derr.</th></tr>${tabela}</table></div>
+          <div class="menu" style="margin-top:0">
+            <button class="botao" data-acao="repetir">Revanche</button>
+            <button class="botao" data-acao="pistas">Outra pista</button>
+            <button class="botao" data-acao="menu">Menu principal</button>
+          </div>
+        </div>
+      </div>`,
+      {
+        repetir: () => this.repetir(),
+        pistas: () => {
+          this.sairParaMenu();
+          this.escolherPista('duelo');
+        },
+        menu: () => this.sairParaMenu(),
+      }
+    );
+  }
+
   // ---------------- telas ----------------
   private titulo() {
     this.estado = 'titulo';
@@ -657,6 +780,7 @@ class Jogo {
           <button class="botao" data-acao="carreira">Carreira <small>${carreiraTxt}</small></button>
           <button class="botao" data-acao="rapida">Corrida rápida <small>Uma descida contra cinco</small></button>
           <button class="botao" data-acao="relogio">Contra o relógio <small>Só você e o recorde</small></button>
+          <button class="botao" data-acao="duelo">Duelo <small>2 jogadores, tela dividida</small></button>
           <button class="botao" data-acao="garagem">Garagem <small>Bikes e melhorias</small></button>
           <button class="botao" data-acao="ajuda">Como jogar</button>
           <button class="botao" data-acao="opcoes">Opções</button>
@@ -668,8 +792,9 @@ class Jogo {
         carreira: () => this.carreira(),
         rapida: () => this.escolherPista('rapida'),
         relogio: () => this.escolherPista('relogio'),
+        duelo: () => this.escolherPista('duelo'),
         garagem: () => this.garagem(),
-        ajuda: () => this.comoJogar(() => this.menuPrincipal(4)),
+        ajuda: () => this.comoJogar(() => this.menuPrincipal(5)),
         opcoes: () => this.opcoes(),
       },
       () => this.titulo(),
@@ -760,25 +885,25 @@ class Jogo {
     this.iniciarCorrida(config, pistaId);
   }
 
-  private escolherPista(modo: 'rapida' | 'relogio') {
+  private escolherPista(modo: 'rapida' | 'relogio' | 'duelo') {
     const s = this.save;
     const acoes: Record<string, () => void> = {};
     const itens = PISTAS.map((p) => {
       const liberada = s.pistasVistas.includes(p.id);
       const rec = s.recordes[p.id];
-      acoes[`p_${p.id}`] = () => (modo === 'rapida' ? this.escolherDificuldade(p) : this.correrRelogio(p));
-      const est = desafiosDa(p, modo).map((d) => (s.estrelas.includes(chaveEstrela(p.id, modo, d.id)) ? '★' : '<span class="apagada">★</span>')).join('');
+      acoes[`p_${p.id}`] = () => (modo === 'relogio' ? this.correrRelogio(p) : this.escolherDificuldade(p, modo === 'duelo'));
+      const est = desafiosDa(p, modo === 'duelo' ? 'rapida' : modo).map((d) => (s.estrelas.includes(chaveEstrela(p.id, modo, d.id)) ? '★' : '<span class="apagada">★</span>')).join('');
       return `<button class="botao" data-acao="p_${p.id}" ${liberada ? '' : 'disabled'}>${p.nome} <span class="estrelas">${est}</span> <small>${liberada ? `${p.subtitulo} · ${'★'.repeat(p.dificuldade)}${rec && isFinite(rec.tempo) ? ` · recorde ${formatarTempo(rec.tempo)}` : ''}` : 'Avance na carreira para liberar'}</small></button>`;
     }).join('');
     this.menu.mostrar(
-      `<div class="tela"><div class="rotulo">${modo === 'rapida' ? 'Corrida rápida' : 'Contra o relógio'}</div><h1 class="titulo-jogo" style="font-size:80px">Escolha a serra</h1>
+      `<div class="tela"><div class="rotulo">${modo === 'rapida' ? 'Corrida rápida' : modo === 'duelo' ? 'Duelo · J1: WASD, J K L I, Q E, Espaço · J2: setas, Num 4 5 6 8, Num 1 3, Num 0 (ou 2º controle)' : 'Contra o relógio'}</div><h1 class="titulo-jogo" style="font-size:80px">Escolha a serra</h1>
       <div class="menu" style="width:min(720px,94vw)">${itens}</div></div>`,
       acoes,
-      () => this.menuPrincipal(modo === 'rapida' ? 1 : 2)
+      () => this.menuPrincipal(modo === 'rapida' ? 1 : modo === 'duelo' ? 3 : 2)
     );
   }
 
-  private escolherDificuldade(p: DefPista) {
+  private escolherDificuldade(p: DefPista, duelo = false) {
     const nomes = ['Passeio', 'Competitivo', 'Brutal'];
     const niveis = [0.8, 0.98, 1.15];
     const acoes: Record<string, () => void> = {};
@@ -789,12 +914,14 @@ class Jogo {
         const jog = this.pilotoJogador();
         const r = rng(Date.now() & 0xffff);
         const pool = PILOTOS.filter((x) => x.id !== 'voce' && x.id !== jog.id && (x.id !== 'neide' || i === 2));
-        const ids = pool.sort(() => r() - 0.5).slice(0, 5).map((x) => x.id);
+        const ids = pool.sort(() => r() - 0.5).slice(0, duelo ? 4 : 5).map((x) => x.id);
         const bike = this.bikeJogador();
+        const j2def: DefPiloto = { ...PILOTOS[0], id: 'jogador2', nome: 'Jogador 2', camisa: '#1F6FE6', calca: '#14213D', capacete: '#FFC21A' };
         this.iniciarCorrida(
           {
             modo: 'rapida',
-            jogador: { def: jog, bike, at: atributosDe(bike, this.save.melhorias[bike.id] ?? {}) },
+            jogador: { def: duelo ? { ...jog, nome: 'Jogador 1' } : jog, bike, at: atributosDe(bike, this.save.melhorias[bike.id] ?? {}) },
+            jogador2: duelo ? { def: j2def, bike: BIKES[0], at: atributosDe(BIKES[0], {}) } : undefined,
             rivais: this.montarRivais(ids, niveis[i], Date.now() & 0xffff),
             nivel: niveis[i],
           },
@@ -810,7 +937,7 @@ class Jogo {
         <button class="botao" data-acao="d2">Brutal <small>A Vó Neide aparece</small></button>
       </div></div>`,
       acoes,
-      () => this.escolherPista('rapida'),
+      () => this.escolherPista(duelo ? 'duelo' : 'rapida'),
       this.save.opcoes.dificuldade
     );
   }
@@ -902,7 +1029,7 @@ class Jogo {
         <div class="dica-teclas"><b>Esc</b> voltar</div>
       </div>`,
       acoes,
-      () => this.menuPrincipal(3),
+      () => this.menuPrincipal(4),
       foco
     );
   }
@@ -929,6 +1056,11 @@ class Jogo {
             <span>Empinar no chão (equilibre com W S)</span><span></span><span><kbd>L</kbd> · L3</span>
             <span>Voo do Condor (adrenalina cheia)</span><span></span><span><kbd>J</kbd>+<kbd>K</kbd>+<kbd>L</kbd>+<kbd>I</kbd></span>
             <span>Pausa</span><span></span><span><kbd>Esc</kbd> · Start</span>
+            <div class="sec rotulo">Duelo: jogador 2</div>
+            <span>Pedalar, frear, virar</span><span></span><span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> · 2º controle</span>
+            <span>Pular · sprint</span><span></span><span><kbd>Num 0</kbd> · <kbd>Shift dir.</kbd></span>
+            <span>Socos · turbo · garrafa</span><span></span><span><kbd>Num 1</kbd> <kbd>Num 3</kbd> · <kbd>Num Enter</kbd> · <kbd>Num ,</kbd></span>
+            <span>Manobras · empinar</span><span></span><span><kbd>Num 4</kbd> <kbd>5</kbd> <kbd>6</kbd> <kbd>8</kbd> · <kbd>Num 6</kbd></span>
           </div></div>
           <div class="cartao" style="font-size:17px;line-height:1.5">
             <div class="rotulo" style="margin-bottom:6px">O que importa</div>
@@ -999,7 +1131,7 @@ class Jogo {
           this.opcoes(5);
         },
       },
-      () => this.menuPrincipal(5),
+      () => this.menuPrincipal(6),
       foco
     );
   }

@@ -32,6 +32,28 @@ export class CameraJogo {
     this.iniciada = false;
   }
 
+  /** abertura: durante a contagem a camera vem de frente do pelotao ate as costas do
+   * jogador. t vai de 0 (inicio) a 1 (assume a perseguicao). */
+  abertura(t: number, p: Piloto, pista: Pista) {
+    const e = t * t * (3 - 2 * t);
+    const f = new THREE.Vector3(Math.sin(p.rumo), 0, Math.cos(p.rumo));
+    const r = new THREE.Vector3(-Math.cos(p.rumo), 0, Math.sin(p.rumo));
+    const ang = (1 - e) * Math.PI;
+    const dist = 5 + (1 - e) * 9;
+    const pos = new THREE.Vector3(p.pos.x, p.pos.y + 2 + (1 - e) * 2.5, p.pos.z)
+      .addScaledVector(f, -Math.cos(ang) * dist)
+      .addScaledVector(r, Math.sin(ang) * dist * 0.6);
+    const hc = pista.consultar(pos.x, pos.z, this.dica).h + 1;
+    if (pos.y < hc) pos.y = hc;
+    this.cam.position.copy(pos);
+    this.cam.lookAt(p.pos.x + f.x * 3 * e, p.pos.y + 1, p.pos.z + f.z * 3 * e);
+    this.cam.fov = 60;
+    this.cam.updateProjectionMatrix();
+    this.pos.copy(pos);
+    this.rumoSuave = p.rumo;
+    this.iniciada = true;
+  }
+
   atualizar(dt: number, p: Piloto, pista: Pista, turbo: boolean) {
     if (this.modo === 'orbita') {
       this.orbita += dt * 0.25;
