@@ -117,13 +117,17 @@ export class IA {
     for (let d = 4; d < 26 + v * 1.4; d += 4) kMax = Math.max(kMax, Math.abs(pista.pontoEm(p.s + d).curv));
     const grip = 15 * p.at.aderencia * (pista.def.mundo === 'neve' ? 0.86 : 1);
     const vSegura = kMax > 0.002 ? Math.sqrt((grip * (0.62 + hab * 0.38)) / kMax) : 99;
-    // elastico: longe na frente alivia, longe atras aperta
+    // elastico: longe na frente o ar pesa mais, longe atras pesa menos. Forte no facil,
+    // quase nada no brutal; e corrida apertada ate a chegada que faz voltar
     const dif2 = p.s - jogador.s;
-    let teto = 30 * (0.82 + hab * 0.22);
-    if (jogador.estado !== 'chegou') {
-      if (dif2 > 50) teto *= 0.9;
-      if (dif2 < -40) teto *= 1.08;
+    const forca = clamp(1.3 - this.nivel, 0.15, 0.55);
+    let el = 1;
+    if (jogador.estado !== 'chegou' && jogador.estado !== 'grade') {
+      if (dif2 > 20) el = 1 + Math.min(1, (dif2 - 20) / 80) * forca * 1.6;
+      else if (dif2 < -35) el = 1 - Math.min(1, (-dif2 - 35) / 120) * forca * 0.6;
     }
+    p.elastico = el;
+    const teto = 30 * (0.82 + hab * 0.22);
     c.frear = v > vSegura + 1.5 || v > teto + 1;
     c.pedalar = !c.frear && v < Math.min(vSegura, teto) - 0.5;
     c.sprint = c.pedalar && p.folego > 40 && Math.abs(c.virar) < 0.4 && v < 17;

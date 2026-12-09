@@ -80,6 +80,8 @@ export class Piloto {
   indice = -1;
   largadaPerfeita = false;
   foraTempo = 0;
+  /** multiplica o arrasto: a IA usa para nao fugir nem sumir atras do jogador */
+  elastico = 1;
   numero: number;
 
   pos = new THREE.Vector3();
@@ -140,6 +142,9 @@ export class Piloto {
   melhorCombo = 0;
   maiorAr = 0;
   private assinaturaFeita = false;
+  /** combinacao que acabou de mudar e ha quanto tempo esta estavel */
+  private chaveCandidata = '';
+  private estavel = 0;
   dbg: Record<string, number> = {};
   private parado = 0;
 
@@ -369,7 +374,7 @@ export class Piloto {
       a += (forte ? 6.2 : 3.6) * at.aceleracao * clamp(1 - this.v / (teto * at.velocidade), 0, 1) + (forte ? 0.6 : 0.3);
     }
     if (this.turbo > 0) a += 11 * clamp(1 - this.v / 31, 0, 1);
-    const arrasto = 0.0062 / at.velocidade;
+    const arrasto = (0.0062 / at.velocidade) * this.elastico;
     a -= arrasto * this.v * Math.abs(this.v);
     a -= (0.22 + aspereza * 1.9) * Math.sign(this.v);
     if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : 8) * Math.sign(this.v);
@@ -583,8 +588,15 @@ export class Piloto {
 
   private atualizarManobra(dt: number, c: Comandos, m: Mundo) {
     const b = c.botoes;
-    let chave = '';
-    for (let i = 0; i < 4; i++) if (b[i]) chave += String(i + 1);
+    let bruta = '';
+    for (let i = 0; i < 4; i++) if (b[i]) bruta += String(i + 1);
+    // ninguem aperta quatro teclas no mesmo quadro: a combinacao so vale estavel por 80 ms,
+    // senao 1 -> 12 -> 123 -> 1234 viravam quatro manobras
+    if (bruta !== this.chaveCandidata) {
+      this.chaveCandidata = bruta;
+      this.estavel = 0;
+    } else this.estavel += dt;
+    const chave = bruta && (this.estavel >= 0.08 || bruta === this.chaveAtual) ? bruta : bruta ? this.chaveAtual : '';
     const podeAssinatura = chave === '1234' && this.adrenalina >= 99 && !this.assinaturaFeita && this.tempoAr > 0.12;
     if (chave && this.tempoAr > 0.1) {
       if (chave !== this.chaveAtual) {
