@@ -1,0 +1,9 @@
+{
+  "name": "Descida Bruta",
+  "short_name": "Descida Bruta",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#07080a",
+  "theme_color": "#07080a"
+}

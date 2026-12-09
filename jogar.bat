@@ -1,5 +1,7 @@
 @echo off
 rem Descida Bruta: instala na primeira vez, compila e abre o jogo no navegador.
+rem O servidor tambem atende a rede local: o celular no mesmo Wi-Fi abre pelo endereco
+rem "Network" que aparece abaixo (o Windows pode pedir para liberar o Node no firewall).
 cd /d "%~dp0"
 if not exist "..\motor 3d relacional\node_modules" (
   echo Instalando dependencias do motor...
@@ -10,4 +12,7 @@ if not exist "..\motor 3d relacional\node_modules" (
 if not exist node_modules call npm install
 call npm run build
 start "" http://localhost:4173/
-npx vite preview --port 4173 --strictPort
+echo.
+echo Para jogar no celular: conecte no mesmo Wi-Fi e abra o endereco "Network" abaixo.
+echo.
+npx vite preview --host --port 4173 --strictPort

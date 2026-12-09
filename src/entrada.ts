@@ -1,4 +1,5 @@
 import { comandosVazios, type Comandos } from './jogo/piloto';
+import type { Toque } from './ui/toque';
 
 /**
  * Teclado e controle. Os botoes de manobra (J K L I) imitam os quatro gatilhos do
@@ -10,6 +11,8 @@ export class Entrada {
   private padAntes: boolean[] = [];
   private padAgora: boolean[] = [];
   usandoControle = false;
+  /** controle de toque do celular, se houver; vale so para o jogador 1 */
+  toque: Toque | null = null;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -68,6 +71,7 @@ export class Entrada {
   /** limpar as bordas: chamar no fim do quadro */
   fimQuadro() {
     this.apertadasQuadro.clear();
+    this.toque?.fimQuadro();
   }
 
   // navegacao de menu
@@ -90,7 +94,7 @@ export class Entrada {
     return this.apertou('Escape') || this.apertou('Backspace') || this.padApertou(1);
   }
   pausa() {
-    return this.apertou('Escape') || this.apertou('KeyP') || this.padApertou(9);
+    return this.apertou('Escape') || this.apertou('KeyP') || this.padApertou(9) || !!this.toque?.borda('pausa');
   }
 
   /**
@@ -129,6 +133,22 @@ export class Entrada {
       c.turbo = ap('KeyF');
       c.arremessar = ap('KeyR');
       c.botoes = [t('KeyJ'), t('KeyK'), t('KeyL'), t('KeyI')];
+    }
+    const to = this.toque;
+    if (to && jogador === 0) {
+      if (Math.abs(to.virar) > Math.abs(virar)) virar = to.virar;
+      if (Math.abs(to.incl) > Math.abs(incl)) incl = to.incl;
+      // o analogico tem meio curso: um pouco para cima ja pedala, mas so freia de verdade
+      // puxado, para a mao nao frear sem querer ao virar
+      c.pedalar = c.pedalar || to.incl > 0.3;
+      c.frear = c.frear || to.incl < -0.45;
+      c.sprint = c.sprint || to.sprint;
+      c.pular = c.pular || to.pular;
+      c.socoE = c.socoE || to.borda('socoE');
+      c.socoD = c.socoD || to.borda('socoD');
+      c.turbo = c.turbo || to.borda('turbo');
+      c.arremessar = c.arremessar || to.borda('garrafa');
+      c.botoes = [c.botoes[0] || to.botoes[0], c.botoes[1] || to.botoes[1], c.botoes[2] || to.botoes[2], c.botoes[3] || to.botoes[3]];
     }
     const padApertou = (i: number) => (jogador === 0 && !duelo ? this.padApertou(i) : this.padApertouN(jogador, i));
 

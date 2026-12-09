@@ -1,4 +1,5 @@
 import type { Melhoria } from './dados';
+import { ehToque } from './ui/toque';
 
 export interface CarreiraAtual {
   torneio: string;
@@ -46,7 +47,9 @@ export function saveNovo(): Save {
     carreira: null,
     estrelas: [],
     fantasmas: {},
-    opcoes: { musica: 0.55, efeitos: 0.9, sombras: true, resolucao: 1, dificuldade: 1 },
+    // celular comeca sem sombra: e o que mais pesa na GPU de telefone, e o ajuste automatico
+    // so desliga depois de alguns segundos travando
+    opcoes: { musica: 0.55, efeitos: 0.9, sombras: !ehToque, resolucao: 1, dificuldade: 1 },
     estatisticas: { corridas: 0, vitorias: 0, derrubadas: 0, quedas: 0, maiorCombo: 0, maiorAr: 0 },
   };
 }

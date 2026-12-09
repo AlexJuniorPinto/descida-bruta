@@ -1,5 +1,6 @@
 import { audio } from '../audio';
 import type { Entrada } from '../entrada';
+import { ehToque } from './toque';
 
 export type Acoes = Record<string, () => void>;
 
@@ -27,7 +28,15 @@ export class Menu {
     this.aoVoltar = voltar;
     this.botoes = Array.from(this.raiz.querySelectorAll<HTMLElement>('[data-acao]'));
     this.botoes.forEach((b, i) => {
-      b.addEventListener('click', () => this.acionar(i));
+      b.addEventListener('click', (ev) => {
+        // botao de ajuste (volume, piloto): no toque nao ha seta, entao o terco esquerdo
+        // do botao diminui e o resto aumenta
+        const r = b.getBoundingClientRect();
+        if (b.dataset.esq && ev.clientX < r.left + r.width * 0.35) {
+          audio.menu();
+          this.acoes[b.dataset.esq]?.();
+        } else this.acionar(i);
+      });
       b.addEventListener('mouseenter', () => this.focar(i, false));
     });
     // o foco cai no primeiro botao habilitado a partir do pedido
@@ -37,6 +46,17 @@ export class Menu {
       this.foco = Math.max(0, i);
     }
     this.focar(this.foco, false);
+    // no celular nao ha Esc: toda tela que volta ganha o botao no canto
+    if (ehToque && voltar) {
+      const v = document.createElement('button');
+      v.className = 'botao-voltar';
+      v.textContent = '‹ Voltar';
+      v.addEventListener('click', () => {
+        audio.menu();
+        this.aoVoltar?.();
+      });
+      this.raiz.append(v);
+    }
   }
 
   esconder() {

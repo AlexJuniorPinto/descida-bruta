@@ -1,6 +1,7 @@
 import type { Corrida } from '../jogo/corrida';
 import type { Pista } from '../mundo/pista';
 import { formatarNumero, formatarTempo } from '../util';
+import { ehToque } from './toque';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -31,7 +32,7 @@ export class Hud {
   private feed = el('div', 'feed');
   private ajuda = el('div', 'ajuda');
   private desafios = el('div', 'desafios');
-  private equilibrio = el('div', 'equilibrio', '<div class="rotulo">Equilíbrio · W S</div><div class="trilho"><div class="agulha"></div></div>');
+  private equilibrio = el('div', 'equilibrio', `<div class="rotulo">Equilíbrio · ${ehToque ? 'analógico' : 'W S'}</div><div class="trilho"><div class="agulha"></div></div>`);
   private mapaFundo: HTMLCanvasElement | null = null;
   private mapaEscala = { x0: 0, z0: 0, k: 1, ox: 0, oz: 0 };
   private ultimaLista = '';
@@ -136,7 +137,7 @@ export class Hud {
     this.bAdr.style.width = `${j.adrenalina}%`;
     this.bSaude.style.width = `${Math.max(0, j.saude)}%`;
     this.barraAdr.classList.toggle('cheia', j.adrenalina >= 99);
-    this.garrafas.textContent = j.garrafas > 0 ? `GARRAFAS ${'▮'.repeat(j.garrafas)}  [R]` : j.adrenalina >= 66 ? 'CHUTE LIBERADO' : '';
+    this.garrafas.textContent = j.garrafas > 0 ? `GARRAFAS ${'▮'.repeat(j.garrafas)}${ehToque ? '' : '  [R]'}` : j.adrenalina >= 66 ? 'CHUTE LIBERADO' : '';
 
     // combo
     if (j.combo > 0) {

@@ -20,11 +20,16 @@ import { Pista } from './mundo/pista';
 import { carregar, salvar, saveNovo, type Save } from './save';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
+import { Toque, ehToque } from './ui/toque';
 import { formatarNumero, formatarTempo, rng } from './util';
 
 type Estado = 'boot' | 'titulo' | 'menu' | 'carregando' | 'corrida' | 'pausa' | 'resultado';
 
 const ORD = (n: number) => `${n}º`;
+/** celular: tela de densidade 3 desenhada a 1,25 ja fica nitida e custa metade */
+const LIMITE_DPR = ehToque ? 1.25 : 1.5;
+/** texto de controle: teclado no computador, gesto no celular */
+const T = (teclado: string, toque: string) => (ehToque ? toque : teclado);
 
 class Jogo {
   renderer: THREE.WebGLRenderer;
@@ -37,6 +42,7 @@ class Jogo {
   hud2 = new Hud();
   camera2!: CameraJogo;
   menu: Menu;
+  toque: Toque | null = null;
   save: Save = carregar();
   estado: Estado = 'boot';
   modelos!: { bike: ModeloCompilado; piloto: ModeloCompilado; garrafa: ModeloCompilado };
@@ -58,8 +64,9 @@ class Jogo {
 
   constructor() {
     const canvas = document.getElementById('jogo') as HTMLCanvasElement;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * this.save.opcoes.resolucao);
+    // no celular o antialias custa caro e a densidade alta da tela ja disfarca o serrilhado
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !ehToque, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * this.save.opcoes.resolucao);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = this.save.opcoes.sombras;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -72,7 +79,16 @@ class Jogo {
     this.hud.mostrar(false);
     this.hud2.mostrar(false);
     this.menu = new Menu(this.ui);
+    if (ehToque) {
+      document.body.classList.add('toque');
+      this.toque = new Toque(this.ui);
+      this.entrada.toque = this.toque;
+      // pinça e duplo toque dao zoom na pagina no iOS, que ignora o user-scalable
+      document.addEventListener('gesturestart', (e) => e.preventDefault());
+      document.addEventListener('dblclick', (e) => e.preventDefault());
+    }
     window.addEventListener('resize', () => {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * this.save.opcoes.resolucao);
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.camera.cam.aspect = window.innerWidth / window.innerHeight;
       this.camera.cam.updateProjectionMatrix();
@@ -81,10 +97,15 @@ class Jogo {
     window.addEventListener('blur', () => {
       if (this.estado === 'corrida' && this.corrida?.fase !== 'fim') this.pausar();
     });
+    // celular: atender ligacao ou trocar de app so esconde a aba, sem blur
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.estado === 'corrida' && this.corrida?.fase !== 'fim') this.pausar();
+    });
     // o audio so liga com gesto do usuario
     const liga = () => audio.iniciar();
     window.addEventListener('keydown', liga);
     window.addEventListener('pointerdown', liga);
+    window.addEventListener('touchend', liga);
     audio.ajustarVolumes(this.save.opcoes.musica, this.save.opcoes.efeitos);
     (window as any).jogo = this;
     this.boot();
@@ -195,6 +216,11 @@ class Jogo {
       this.camera.cam.updateProjectionMatrix();
       this.renderer.render(this.cena, this.camera.cam);
     }
+    if (this.toque) {
+      const naCorrida = this.estado === 'corrida' && !!this.corrida && !this.duelo && this.corrida.fase !== 'fim';
+      this.toque.mostrar(naCorrida);
+      if (naCorrida) this.toque.estado(this.corrida!.jogador.adrenalina, this.corrida!.jogador.garrafas);
+    }
     this.entrada.fimQuadro();
   }
 
@@ -256,7 +282,7 @@ class Jogo {
       });
     } else if (o.resolucao > 0.5) o.resolucao = 0.5;
     else return;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * o.resolucao);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * o.resolucao);
     salvar(this.save);
     this.hud.noticia('Qualidade ajustada para manter a fluidez (veja em Opções)');
   }
@@ -324,16 +350,16 @@ class Jogo {
     };
     const ob = c.pista.caminhos[0].obstaculos.find((o) => o.s0 - j.s > 0 && o.s0 - j.s < 45);
     if (ob && (ob.tipo === 'kicker' || ob.tipo === 'mesa' || ob.tipo === 'drop'))
-      mostra('salto', 'Salto à frente: no ar segure <b>J</b> <b>K</b> <b>L</b> <b>I</b> (combine) e <b>solte antes do chão</b> · <b>A</b>/<b>D</b> giram · <b>W</b>/<b>S</b> dão mortal');
-    else if (ob && ob.tipo === 'vala') mostra('vala', 'VALA à frente: chegue rápido (<b>Shift</b> dá sprint) ou caia nela', 5);
-    else if (ob && ob.tipo === 'pedras') mostra('pedras', 'Jardim de pedras: segure e solte <b>Espaço</b> para pular por cima', 5);
+      mostra('salto', T('Salto à frente: no ar segure <b>J</b> <b>K</b> <b>L</b> <b>I</b> (combine) e <b>solte antes do chão</b> · <b>A</b>/<b>D</b> giram · <b>W</b>/<b>S</b> dão mortal', 'Salto à frente: no ar segure a <b>cruz de manobras</b> (entre duas pontas faz as duas) e <b>solte antes do chão</b> · o analógico gira e dá mortal'));
+    else if (ob && ob.tipo === 'vala') mostra('vala', T('VALA à frente: chegue rápido (<b>Shift</b> dá sprint) ou caia nela', 'VALA à frente: chegue rápido (empurre o analógico <b>além do aro</b> para o sprint) ou caia nela'), 5);
+    else if (ob && ob.tipo === 'pedras') mostra('pedras', T('Jardim de pedras: segure e solte <b>Espaço</b> para pular por cima', 'Jardim de pedras: segure e solte <b>Pula</b> para passar por cima'), 5);
     for (let i = 1; i < c.pista.caminhos.length; i++) {
       const d = c.pista.caminhos[i].sEntra - j.s;
       if (d > 0 && d < 70) mostra('atalho', 'ATALHO à frente: trilha estreita, mais curta e com drop. Veja a placa amarela', 5);
     }
-    if (j.combo >= 1) mostra('combo', 'Combo aberto! Emende outro salto ou segure <b>L</b> para <b>empinar</b> e manter o combo vivo', 6);
-    if (j.adrenalina >= 33) mostra('turbo', 'Adrenalina carregada: <b>F</b> solta o turbo · com 2/3 o soco vira chute', 5);
-    if (j.garrafas > 0) mostra('garrafa', 'Garrafa na mão: <b>R</b> arremessa no rival da frente', 4);
+    if (j.combo >= 1) mostra('combo', T('Combo aberto! Emende outro salto ou segure <b>L</b> para <b>empinar</b> e manter o combo vivo', 'Combo aberto! Emende outro salto ou segure <b>Can</b> no chão para <b>empinar</b> e manter o combo vivo'), 6);
+    if (j.adrenalina >= 33) mostra('turbo', T('Adrenalina carregada: <b>F</b> solta o turbo · com 2/3 o soco vira chute', 'Adrenalina carregada: <b>Turbo</b> acendeu · com 2/3 o soco vira chute'), 5);
+    if (j.garrafas > 0) mostra('garrafa', T('Garrafa na mão: <b>R</b> arremessa no rival da frente', 'Garrafa na mão: toque <b>Garrafa</b> para jogar no rival da frente'), 4);
   }
 
   private lento(escala: number, seg: number) {
@@ -569,7 +595,10 @@ class Jogo {
     if (!this.save.pistasVistas.includes(pistaId)) this.save.pistasVistas.push(pistaId);
     salvar(this.save);
     this.hud.mostrarAjuda(
-      'Segure <b>W</b> para pedalar na contagem: largada perfeita &nbsp;·&nbsp; <b>Espaço</b> pula &nbsp;·&nbsp; no ar <b>J K L I</b> fazem manobra &nbsp;·&nbsp; <b>Q</b>/<b>E</b> socam',
+      T(
+        'Segure <b>W</b> para pedalar na contagem: largada perfeita &nbsp;·&nbsp; <b>Espaço</b> pula &nbsp;·&nbsp; no ar <b>J K L I</b> fazem manobra &nbsp;·&nbsp; <b>Q</b>/<b>E</b> socam',
+        'Analógico <b>para cima</b> pedala: comece no fim da contagem para a largada perfeita · <b>Pula</b> no canto · no ar, a <b>cruz</b> faz manobra'
+      ),
       9
     );
   }
@@ -799,12 +828,31 @@ class Jogo {
         <div class="rotulo" style="font-size:14px;margin-bottom:14px">Downhill sem freio, sem regra e sem amigo</div>
         <h1 class="titulo-jogo">Descida<br><span>Bruta</span></h1>
         <div class="menu" style="align-items:center;margin-top:44px">
-          <button class="botao pisca" data-acao="entrar" style="justify-content:center">Aperte Enter</button>
+          <button class="botao pisca" data-acao="entrar" style="justify-content:center">${T('Aperte Enter', 'Toque para começar')}</button>
         </div>
-        <div class="dica-teclas" style="left:0;right:0;text-align:center">Teclado ou controle · modelos 3D gerados pelo Motor 3D Relacional</div>
+        <div class="dica-teclas" style="left:0;right:0;text-align:center">${T('Teclado ou controle', 'Toque, teclado ou controle')} · modelos 3D gerados pelo Motor 3D Relacional</div>
       </div>`,
-      { entrar: () => this.menuPrincipal() }
+      {
+        entrar: () => {
+          this.telaCheia();
+          this.menuPrincipal();
+        },
+      }
     );
+  }
+
+  /** celular: tela cheia e deitado; so funciona dentro de um toque, por isso mora no titulo */
+  private telaCheia() {
+    if (!ehToque) return;
+    const doc = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      const p = doc.requestFullscreen ? doc.requestFullscreen({ navigationUI: 'hide' }) : (doc.webkitRequestFullscreen?.(), null);
+      Promise.resolve(p)
+        .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.('landscape'))
+        .catch(() => {});
+    } catch {
+      // iPhone nao tem tela cheia para pagina: fica o aviso de girar e o atalho na tela inicial
+    }
   }
 
   private menuPrincipal(foco = 0) {
@@ -814,11 +862,11 @@ class Jogo {
     this.menu.mostrar(
       `<div class="tela">
         <h1 class="titulo-jogo" style="font-size:96px">Descida<br><span>Bruta</span></h1>
-        <div class="menu">
+        <div class="menu principal">
           <button class="botao" data-acao="carreira">Carreira <small>${carreiraTxt}</small></button>
           <button class="botao" data-acao="rapida">Corrida rápida <small>Uma descida contra cinco</small></button>
           <button class="botao" data-acao="relogio">Contra o relógio <small>Só você e o recorde</small></button>
-          <button class="botao" data-acao="duelo">Duelo <small>2 jogadores, tela dividida</small></button>
+          <button class="botao" data-acao="duelo">Duelo <small>${T('2 jogadores, tela dividida', '2 jogadores com teclado ou controles')}</small></button>
           <button class="botao" data-acao="garagem">Garagem <small>Bikes e melhorias</small></button>
           <button class="botao" data-acao="ajuda">Como jogar</button>
           <button class="botao" data-acao="recordes">Recordes</button>
@@ -1059,7 +1107,7 @@ class Jogo {
           <div><div class="rotulo">Garagem</div><h1 class="titulo-jogo" style="font-size:72px">${bike.nome}</h1><div style="color:var(--apagado)">${bike.descricao}</div></div>
           <div style="text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div></div>
         </div>
-        <div style="display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr) minmax(260px,0.9fr);gap:18px;margin-top:16px;width:min(1100px,92vw)">
+        <div class="garagem-grade">
           <div><div class="rotulo">Bikes</div><div class="menu" style="margin-top:6px;width:auto">${bikesHtml}</div></div>
           <div><div class="rotulo">Melhorias desta bike</div><div class="menu" style="margin-top:6px;width:auto">${melHtml}
             <button class="botao" data-acao="piloto" data-esq="pilotoAnt" data-dir="piloto">Piloto: ${jog.nome} <small>◀ ▶ trocar (${pilotos.length} liberados)</small></button></div></div>
@@ -1079,6 +1127,20 @@ class Jogo {
       `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
         <div class="rotulo">Como jogar</div><h1 class="titulo-jogo" style="font-size:72px">Desce, voa, bate</h1>
         <div class="grade-2" style="margin-top:16px;max-width:1100px">
+          ${ehToque ? `<div class="cartao"><div class="controles">
+            <div class="sec rotulo">No celular, deitado</div>
+            <span>Pedalar · frear · virar</span><span></span><span>analógico: põe o polegar esquerdo em qualquer lugar da metade esquerda</span>
+            <span>Sprint (gasta fôlego)</span><span></span><span>empurre o analógico para cima, além do aro</span>
+            <span>Pular (segure para mais alto)</span><span></span><span><kbd>Pula</kbd>, no canto direito</span>
+            <span>Socar esquerda / direita</span><span></span><span><kbd>Soco esq.</kbd> <kbd>Soco dir.</kbd></span>
+            <span>Turbo · garrafa</span><span></span><span><kbd>Turbo</kbd> <kbd>Garrafa</kbd>, acendem quando dá</span>
+            <div class="sec rotulo">No ar</div>
+            <span>Manobras</span><span></span><span>a cruz: Mão, Pé, Can, Nac. Entre duas pontas faz as duas; no miolo, as quatro</span>
+            <span>Giro 360 · mortal</span><span></span><span>analógico para os lados · para cima ou para baixo</span>
+            <span>Empinar no chão</span><span></span><span><kbd>Can</kbd>, equilibre com o analógico</span>
+            <span>Voo do Condor (adrenalina cheia)</span><span></span><span>miolo da cruz</span>
+            <span>Pausa</span><span></span><span><kbd>❚❚</kbd> no alto</span>
+          </div></div>` : ''}
           <div class="cartao"><div class="controles">
             <div class="sec rotulo">No chão</div>
             <span>Pedalar / frear</span><span></span><span><kbd>W</kbd> <kbd>S</kbd> · RT LT</span>
@@ -1154,7 +1216,7 @@ class Jogo {
         },
         resolucao: () => {
           o.resolucao = o.resolucao === 1 ? 0.75 : o.resolucao >= 0.75 ? 0.5 : 1;
-          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * o.resolucao);
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * o.resolucao);
           salvar(s);
           this.opcoes(3);
         },
