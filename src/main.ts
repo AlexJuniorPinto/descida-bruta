@@ -396,7 +396,7 @@ class Jogo {
             hp.popAviso('+ SAÚDE', '#3dff8a');
             audio.item(e.item);
           } else if (e.item === 'garrafa') {
-            hp.popAviso(e.piloto.indice === 1 ? 'GARRAFA: NUM . ARREMESSA' : 'GARRAFA: APERTE R PARA ARREMESSAR', '#ffc21a', 26);
+            hp.popAviso(e.piloto.indice === 1 ? 'GARRAFA: NUM , ARREMESSA' : T('GARRAFA: APERTE R PARA ARREMESSAR', 'GARRAFA: TOQUE EM GARRAFA'), '#ffc21a', 26);
             audio.item(e.item);
           }
           break;

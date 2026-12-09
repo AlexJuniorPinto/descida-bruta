@@ -37,7 +37,7 @@ export class Menu {
           this.acoes[b.dataset.esq]?.();
         } else this.acionar(i);
       });
-      b.addEventListener('mouseenter', () => this.focar(i, false));
+      b.addEventListener('mouseenter', () => this.focar(i, false, false));
     });
     // o foco cai no primeiro botao habilitado a partir do pedido
     this.foco = Math.min(foco, Math.max(0, this.botoes.length - 1));
@@ -45,7 +45,10 @@ export class Menu {
       const i = this.botoes.findIndex((b) => !b.hasAttribute('disabled'));
       this.foco = Math.max(0, i);
     }
-    this.focar(this.foco, false);
+    // abrir a tela nao rola ate o botao: no resultado ele fica no fim e a pagina abria
+    // escondendo a colocacao. Rolar so quando o teclado ou o controle anda pelo menu
+    this.focar(this.foco, false, false);
+    this.raiz.querySelector('.tela')?.scrollTo(0, 0);
     // no celular nao ha Esc: toda tela que volta ganha o botao no canto
     if (ehToque && voltar) {
       const v = document.createElement('button');
@@ -69,13 +72,13 @@ export class Menu {
     return this.raiz.innerHTML !== '';
   }
 
-  private focar(i: number, som = true) {
+  private focar(i: number, som = true, rolar = true) {
     this.botoes.forEach((b) => b.classList.remove('foco'));
     this.foco = i;
     const b = this.botoes[i];
     if (b) {
       b.classList.add('foco');
-      b.scrollIntoView({ block: 'nearest' });
+      if (rolar) b.scrollIntoView({ block: 'nearest' });
     }
     if (som) audio.menu();
   }

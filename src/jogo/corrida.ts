@@ -58,6 +58,8 @@ export class Corrida implements Mundo {
   /** apertos (soco, turbo, garrafa) guardados ate o proximo passo de fisica */
   private pendentes = [0, 1].map(() => ({ socoE: false, socoD: false, turbo: false, arremessar: false }));
   private pedalAntes = [false, false];
+  /** segurou o pedal antes da janela: so vale largada perfeita depois de soltar */
+  private queimou = [false, false];
   desafios: Desafio[];
   /** gravacao desta descida (contra o relogio) e o fantasma do recorde */
   gravacao: number[] = [];
@@ -118,7 +120,7 @@ export class Corrida implements Mundo {
     this.fantasma = { vis, pts };
   }
 
-  private atualizarFantasma() {
+  private atualizarFantasma(dt: number) {
     const f = this.fantasma;
     if (!f) return;
     const n = f.pts.length / 5;
@@ -135,7 +137,7 @@ export class Corrida implements Mundo {
     f.vis.raiz.rotation.set(0, f.pts[a + 3] + dr * t, 0);
     f.vis.corpo.rotation.set(-L(4), 0, 0, 'YXZ');
     const vel = i < n - 2 ? Math.hypot(f.pts[b] - f.pts[a], f.pts[b + 2] - f.pts[a + 2]) / 0.1 : 0;
-    this.rodaFantasma += (vel / 0.37) * (1 / 60);
+    this.rodaFantasma += (vel / 0.37) * dt;
     f.vis.atualizar({ rodaAng: this.rodaFantasma, pedalAng: this.rodaFantasma * 0.4, pose: null, pesoPose: 0, socoLado: -1, socoFase: -1, chute: false, compressao: 0, inclinacao: 0, pedalando: false, guidaoAng: 0 });
   }
   private rodaFantasma = 0;
@@ -207,9 +209,14 @@ export class Corrida implements Mundo {
         this.ultimaContagem = seg;
         this.eventos.push({ tipo: 'item', piloto: this.jogador, item: seg === 0 ? 'vai' : `contagem${seg}` });
       }
+      // largada perfeita: apertar dentro do ultimo meio segundo e chegar no VAI pedalando.
+      // Segurar desde o comeco da contagem queima a largada ate soltar
       cmds.forEach((c, k) => {
-        if (this.tempo > -0.6 && c.pedalar) this.pedalAntes[k] = true;
-        if (this.tempo < -0.6 && c.pedalar) this.pedalAntes[k] = false;
+        if (!c.pedalar) {
+          this.queimou[k] = false;
+          this.pedalAntes[k] = false;
+        } else if (this.tempo < -0.6) this.queimou[k] = true;
+        else if (!this.queimou[k]) this.pedalAntes[k] = true;
       });
       if (this.tempo >= 0) {
         this.fase = 'correndo';
@@ -219,7 +226,7 @@ export class Corrida implements Mundo {
         }
         // largada perfeita: comecou a pedalar no ultimo meio segundo da contagem
         this.humanos.forEach((h, k) => {
-          if (!this.pedalAntes[k]) return;
+          if (!this.pedalAntes[k] || !cmds[k].pedalar) return;
           h.v = 8.5;
           h.largadaPerfeita = true;
           h.adrenalina = Math.min(100, h.adrenalina + 15);
@@ -297,7 +304,7 @@ export class Corrida implements Mundo {
       const arf = j.noChao ? j.arfagem : j.arfagemAr;
       this.gravacao.push(+j.pos.x.toFixed(2), +j.pos.y.toFixed(2), +j.pos.z.toFixed(2), +j.rumo.toFixed(3), +arf.toFixed(2));
     }
-    this.atualizarFantasma();
+    this.atualizarFantasma(dt);
     this.itens();
     this.atualizarProjeteis(dt);
     this.particulas.atualizar(dt);

@@ -280,7 +280,7 @@ export class Piloto {
       const raio = o.r + 0.35;
       if (d < raio && this.pos.y < o.topo) {
         const vel = this.noChao ? this.v : this.vel.length();
-        if (vel > 7.5 && this.invuln <= 0) {
+        if (vel > 7.5 && this.invuln <= 0 && this.estado === 'correndo') {
           this.cair(m, o.tipo === 'arvore' ? 'Abraçou uma árvore' : o.tipo === 'casa' ? 'Entrou na casa do vizinho' : 'Beijou a pedra');
           return;
         }
@@ -323,7 +323,7 @@ export class Piloto {
         return;
       }
     } else this.parado = 0;
-    this.folego = clamp(this.folego + (c.sprint && this.noChao && this.v > 2 ? -28 : 14) * dt, 0, 100);
+    this.folego = clamp(this.folego + (c.sprint && c.pedalar && this.noChao && this.v > 2 ? -28 : 14) * dt, 0, 100);
     this.atualizarVisual(dt, c);
   }
 
@@ -519,7 +519,6 @@ export class Piloto {
 
   private decolar(nx: number, nz: number, vh: number, vy: number, m: Mundo) {
     if (this.empinando) this.terminarEmpinada(m, true);
-    if (vy > 7 || vh > 30) ((globalThis as any).__dbg ??= []).push({ n: this.def.nome, s: +this.s.toFixed(1), vy: +vy.toFixed(1), vh: +vh.toFixed(1), v: +this.v.toFixed(1), arf: +this.arfagem.toFixed(2), vyChao: +this.vyChao.toFixed(1), est: this.estado });
     this.noChao = false;
     this.pos.x = nx;
     this.pos.z = nz;
@@ -763,7 +762,9 @@ export class Piloto {
   }
 
   cair(m: Mundo, motivo: string) {
-    if (this.estado === 'caido') return;
+    // quem ja cruzou a chegada nao cai mais: renascer o poria correndo de novo e ele
+    // "chegaria" outra vez, com outro tempo
+    if (this.estado === 'caido' || this.estado === 'chegou') return;
     this.estado = 'caido';
     this.empinando = false;
     this.motivoQueda = motivo;
@@ -836,9 +837,21 @@ export class Piloto {
   /** chamado pela corrida quando o tempo de queda acaba */
   renascer(pista: Pista) {
     let s = Math.max(5, this.sMax - 4);
-    const ob = pista.obstaculoEm(s);
-    if (ob) s = ob.s0 + ob.comp + 3;
+    // obstaculos podem vir colados (vala logo depois do kicker): pula todos
+    for (let k = 0; k < 6; k++) {
+      const ob = pista.obstaculoEm(s);
+      if (!ob) break;
+      s = ob.s0 + ob.comp + 3;
+    }
+    s = Math.min(s, pista.sChegada - 2);
     this.estado = 'correndo';
+    this.empinando = false;
+    this.socoFase = -1;
+    this.compressao = 0;
+    this.pularCarga = 0;
+    this.pularAntes = false;
+    this.tempoAr = 0;
+    this.parado = 0;
     this.colocar(pista, s, 0);
     this.v = 7;
     this.invuln = 2;
