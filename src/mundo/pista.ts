@@ -223,6 +223,7 @@ export class Pista {
       def.mundo === 'mata' ? { kicker: 4, mesa: 3, vala: 1, lombadas: 3, pedras: 2, drop: 1 }
       : def.mundo === 'canion' ? { kicker: 3, mesa: 3, vala: 3, lombadas: 1, pedras: 2, drop: 2 }
       : def.mundo === 'neve' ? { kicker: 4, mesa: 2, vala: 1, lombadas: 2, pedras: 1, drop: 3 }
+      : def.mundo === 'cidade' ? { kicker: 4, mesa: 2, vala: 1, lombadas: 3, pedras: 0, drop: 4 }
       : { kicker: 3, mesa: 2, vala: 3, lombadas: 1, pedras: 2, drop: 3 };
     const tipos = Object.keys(pesos) as TipoObstaculo[];
     const soma = tipos.reduce((a, t) => a + pesos[t], 0);

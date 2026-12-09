@@ -71,7 +71,7 @@ export function dslCacto(): RelationalSceneDSL {
 
 /** pedra organica: tres volumes fundidos por uniao suave do SDF */
 export function dslPedra(mundo: Mundo, variante: number): RelationalSceneDSL {
-  const cor = mundo === 'canion' ? '#9C4E2B' : mundo === 'vulcao' ? '#231E1E' : mundo === 'neve' ? '#6A717C' : '#7D817B';
+  const cor = mundo === 'canion' ? '#9C4E2B' : mundo === 'vulcao' ? '#231E1E' : mundo === 'neve' ? '#6A717C' : mundo === 'cidade' ? '#8A8780' : '#7D817B';
   const v = variante;
   return cena(
     `pedra_${mundo}_${v}`,
@@ -154,6 +154,53 @@ export function dslCabana(): RelationalSceneDSL {
     ],
     'Architectural/Diorama'
   );
+}
+
+/** casa do morro: o nucleo de layout de cena do motor faz fachada, janelas e porta */
+export function dslCasa(cor: string, andares: number, larg: number, prof: number): RelationalSceneDSL {
+  return cena(
+    `casa_${cor.slice(1)}_${andares}_${larg}`,
+    'building',
+    { fachada: mat.fosco(cor, 0.85), laje: mat.pedra('#8D8A84') },
+    [
+      {
+        id: 'casa',
+        role: 'building',
+        kernel: 'scene_layout',
+        primitive: 'parametric_building',
+        size: [larg, 2.9, prof],
+        floors: andares,
+        wallThickness: 0.2,
+        roofStyle: andares > 1 ? 'parapet' : 'flat',
+        hasDoor: true,
+        windowGrid: { cols: Math.max(1, Math.round(larg / 2.6)), width: 1.0, height: 1.1 },
+        material: 'fachada',
+        pivot: 'bottom_center',
+        attachment: { target: 'world', rule: 'align_ground' },
+      },
+      {
+        id: 'base',
+        role: 'floor',
+        kernel: 'hard_surface',
+        primitive: 'chamfer_box',
+        size: [larg + 0.4, 3, prof + 0.4],
+        bevelSize: 0.02,
+        material: 'laje',
+        pivot: 'bottom_center',
+        attachment: { target: 'world', rule: 'align_ground', offset: [0, -2.95, 0] },
+      },
+    ],
+    'Architectural/Diorama'
+  );
+}
+
+/** poste de rua com luminaria acesa */
+export function dslPosteLuz(): RelationalSceneDSL {
+  return cena('poste_luz', 'prop', { poste: mat.pintado('#3A3F47'), luz: mat.luz('#FFE1A0', 2.2) }, [
+    no('haste', 'pole', 'hard_surface', 'bevel_cylinder', [0, 2.6, 0], { radius: 0.09, height: 5.2, material: 'poste' }),
+    tubo('braco', 'pole', [[0, 5.1, 0], [0, 5.45, 0.5], [0, 5.4, 1.1]], 0.06, 'poste'),
+    no('luminaria', 'light', 'organic_sdf', 'ellipsoid', [0, 5.3, 1.15], { size: [0.35, 0.16, 0.55], material: 'luz' }),
+  ]);
 }
 
 export function dslFardo(): RelationalSceneDSL {

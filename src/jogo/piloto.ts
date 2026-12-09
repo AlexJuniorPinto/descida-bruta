@@ -106,6 +106,8 @@ export class Piloto {
   quedas = 0;
   derrubadas = 0;
   usouAtalho = false;
+  /** maior numero de pousos encadeados num combo */
+  maiorSequencia = 0;
   // empinada (manual): equilibrio de -1 a 1, passou disso perde o combo
   empinando = false;
   equilibrio = 0;
@@ -485,6 +487,7 @@ export class Piloto {
       const pts = Math.round(this.pontosEmpinada * Math.pow(0.7, rep));
       this.usadasCombo.set('Empinada', rep + 1);
       this.combo++;
+      this.maiorSequencia = Math.max(this.maiorSequencia, this.combo);
       this.pontosCombo += pts;
       this.nomesCombo.push('Empinada');
       this.janelaCombo = 2.8;
@@ -677,6 +680,7 @@ export class Piloto {
     if (perfeito && pontos > 0) pontos *= 1.25;
     if (pontos >= 50) {
       this.combo++;
+      this.maiorSequencia = Math.max(this.maiorSequencia, this.combo);
       this.pontosCombo += pontos;
       this.nomesCombo.push(...nomes);
       this.janelaCombo = 2.8;
@@ -717,7 +721,7 @@ export class Piloto {
         this.adrenalina = Math.min(100, this.adrenalina + 7);
         m.emitir({ tipo: 'soco', autor: this, alvo: o, forte: this.socoChute });
         m.poeira(o.pos.x, o.pos.y + 1.3, o.pos.z, 0, 1, 0, 8, 'faisca');
-        if (o.saude <= 0 || (o.noAr && Math.random() < 0.5)) {
+        if (o.saude <= 0 || (o.noAr && Math.random() < 0.3)) {
           o.cair(m, `Derrubado por ${this.def.nome}`);
           this.derrubadas++;
           this.adrenalina = Math.min(100, this.adrenalina + 25);

@@ -3,11 +3,11 @@ import { PALETAS, type PaletaMundo } from '../dados';
 import { achatarModelo, compilarModelo, decimar } from '../motor';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  dslArco, dslArvoreMata, dslArvoreSeca, dslCabana, dslCacto, dslFardo, dslItem, dslPedra, dslPinheiro, dslPlaca, dslPoste, dslTorcedor,
+  dslArco, dslArvoreMata, dslCasa, dslPosteLuz, dslArvoreSeca, dslCabana, dslCacto, dslFardo, dslItem, dslPedra, dslPinheiro, dslPlaca, dslPoste, dslTorcedor,
 } from '../modelos/cenario';
 import type { RelationalSceneDSL } from '@motor/dsl/schema';
 import { clamp, fbm2, rng, ruido2, smooth } from '../util';
-import { PASSO, Pista, type Caminho } from './pista';
+import { Dica, PASSO, Pista, type Caminho } from './pista';
 
 export interface Colisor {
   x: number;
@@ -386,7 +386,7 @@ async function instanciar(
   let geoLonge: THREE.BufferGeometry | null = null;
   if (lod) {
     const fundir = achatarModelo(modelo.raiz).map((p) => {
-      const g = decimar(p.geo, lod.longe);
+      const g = lod.longe > 0 ? decimar(p.geo, lod.longe) : p.geo.clone();
       const cor = (p.mat as THREE.MeshStandardMaterial).color ?? new THREE.Color('#888');
       const n = g.attributes.position.count;
       const c = new Float32Array(n * 3);
@@ -536,7 +536,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + r() * 0.2;
       const alt = 140 + r() * 220;
-      const geo = new THREE.ConeGeometry(160 + r() * 140, alt, 7, 3);
+      const geo = mundo === 'cidade' ? new THREE.BoxGeometry(60 + r() * 80, alt * 0.8, 50 + r() * 60) : new THREE.ConeGeometry(160 + r() * 140, alt, 7, 3);
       const pa = geo.attributes.position as THREE.BufferAttribute;
       for (let v = 0; v < pa.count; v++) {
         if (pa.getY(v) < alt / 2 - 1) {
@@ -590,6 +590,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
         if (mundo === 'mata') tipo = r() < 0.65 ? 'mata' : 'pinheiro';
         else if (mundo === 'neve') tipo = 'pinheiroNeve';
         else if (mundo === 'canion') tipo = r() < 0.7 ? 'cacto' : 'seca';
+        else if (mundo === 'cidade') tipo = 'mata';
         else tipo = 'seca';
         addArv(tipo, matriz(px, y - 0.15, pz, rot, esc, (r() - 0.5) * 0.08, (r() - 0.5) * 0.08));
         cen.colisao.add({ x: px, z: pz, r: (tipo === 'cacto' ? 0.4 : 0.38) * esc, topo: y + 5 * esc, tipo: 'arvore' });
@@ -660,6 +661,71 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       m.position.set(pt.x, pista.alturaGrade(pt.x, pt.z), pt.z);
       cen.grupo.add(m);
     }
+  }
+
+  // cidade: casas do morro viradas para a pista, em duas fileiras, e postes acesos
+  if (mundo === 'cidade') {
+    const cores = ['#E97B6C', '#F2C14E', '#5DA9E9', '#7BC67E', '#F49AC2', '#F3EFE6', '#F0904A', '#9B7EDE'];
+    const variantes: { dsl: RelationalSceneDSL; larg: number; prof: number }[] = [];
+    for (let i = 0; i < 8; i++) {
+      const larg = [6, 7.5, 5, 8][i % 4];
+      const prof = [6, 7, 5.5, 6.5][(i + 1) % 4];
+      variantes.push({ dsl: dslCasa(cores[i], 1 + (i % 3), larg, prof), larg, prof });
+    }
+    const porVar: THREE.Matrix4[][] = variantes.map(() => []);
+    const livre = (x: number, z: number, raio: number) => {
+      if (pista.distanciaPrincipal(x, z) < def.largura / 2 + raio + 1) return false;
+      const gx = Math.round((x - pista.x0) / pista.cel);
+      const gz = Math.round((z - pista.z0) / pista.cel);
+      const rc = Math.ceil((raio + 2) / pista.cel);
+      for (let a = -rc; a <= rc; a++)
+        for (let b = -rc; b <= rc; b++) {
+          const q = (gz + b) * pista.nx + gx + a;
+          if (q >= 0 && q < pista.ladoAtalho.length && pista.ladoAtalho[q]) return false;
+        }
+      return true;
+    };
+    // morro coberto de casas: espalhadas pela encosta, cada uma de frente para a pista
+    const ocupadas = new Map<string, { x: number; z: number; r: number }[]>();
+    const chaveO = (x: number, z: number) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+    const colide = (x: number, z: number, raio: number) => {
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++) {
+          const l = ocupadas.get(`${Math.floor(x / 20) + a},${Math.floor(z / 20) + b}`);
+          if (l && l.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + raio + 0.8)) return true;
+        }
+      return false;
+    };
+    const dicaCasa = new Dica();
+    for (let z = pista.z0 + 6; z < pista.z0 + pista.nz * pista.cel - 6; z += 8.5)
+      for (let x = pista.x0 + 6; x < pista.x0 + pista.nx * pista.cel - 6; x += 8.5) {
+        const px = x + (r() - 0.5) * 4;
+        const pz = z + (r() - 0.5) * 4;
+        const d = pista.distanciaPrincipal(px, pz);
+        if (d > 120 || r() > (d < 35 ? 0.8 : d < 70 ? 0.55 : 0.3)) continue;
+        const vi = Math.floor(r() * variantes.length);
+        const v = variantes[vi];
+        const raio = Math.max(v.larg, v.prof) / 2;
+        if (!livre(px, pz, raio) || colide(px, pz, raio)) continue;
+        const k = chaveO(px, pz);
+        (ocupadas.get(k) ?? ocupadas.set(k, []).get(k)!).push({ x: px, z: pz, r: raio });
+        const q = pista.consultar(px, pz, dicaCasa);
+        const alvo = pista.pontoEm(q.s);
+        const rot = Math.atan2(alvo.x - px, alvo.z - pz) + (r() - 0.5) * 0.3;
+        // a casa assenta no ponto mais baixo do terreno sob ela; a laje de base cobre o resto
+        let y = Infinity;
+        for (const [ox, oz] of [[-raio, -raio], [raio, -raio], [-raio, raio], [raio, raio], [0, 0]]) y = Math.min(y, pista.alturaGrade(px + ox * 0.8, pz + oz * 0.8));
+        porVar[vi].push(matriz(px, y - 0.1, pz, rot, 1));
+        cen.colisao.add({ x: px, z: pz, r: raio * 0.9, topo: y + 3 * (1 + (vi % 3)), tipo: 'pedra' });
+      }
+    await Promise.all(variantes.map((v, i) => instanciar(cen, v.dsl, porVar[i], true, { longe: 0 })));
+    const postes: THREE.Matrix4[] = [];
+    for (let s = 20; s < pista.sChegada; s += 28) {
+      const lado = Math.floor(s / 28) % 2 ? 1 : -1;
+      const pt = pista.pontoEm(s, lado * (def.largura / 2 + 1.8));
+      postes.push(matriz(pt.x, pista.alturaGrade(pt.x, pt.z), pt.z, pt.rumo + (lado > 0 ? -Math.PI / 2 : Math.PI / 2), 1));
+    }
+    await instanciar(cen, dslPosteLuz(), postes, true);
   }
 
   aoProgresso(0.65, 'Esticando a fita');
@@ -872,7 +938,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const cor = mundo === 'neve' ? '#FFFFFF' : mundo === 'vulcao' ? '#FF7A2E' : mundo === 'canion' ? '#F0D2A0' : '#CDE89A';
+    const cor = mundo === 'neve' ? '#FFFFFF' : mundo === 'vulcao' ? '#FF7A2E' : mundo === 'canion' ? '#F0D2A0' : mundo === 'cidade' ? '#F4F0E8' : '#CDE89A';
     const pm = new THREE.PointsMaterial({
       color: cor,
       size: mundo === 'neve' ? 0.12 : 0.07,

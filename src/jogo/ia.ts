@@ -18,6 +18,8 @@ export class IA {
   private decisaoSoco = 0;
   private usaAtalho: Set<number>;
   private errou = false;
+  /** a corrida libera a briga depois da largada: ninguem apanha antes de andar */
+  podeBrigar = false;
   /** dica propria da previsao: nao bagunca a busca do piloto de verdade */
   private dicaPrev = new Dica();
 
@@ -146,7 +148,7 @@ export class IA {
 
     // ---- briga ----
     this.decisaoSoco -= dt;
-    if (this.decisaoSoco <= 0) {
+    if (this.decisaoSoco <= 0 && this.podeBrigar) {
       this.decisaoSoco = 0.25;
       const f = p.frente;
       const r = p.direita;

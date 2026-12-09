@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './estilo.css';
 import { audio } from './audio';
 import {
-  BIKES, MELHORIAS, PILOTOS, PISTAS, PONTOS_POSICAO, PREMIO_POSICAO, PRECO_MELHORIA, TORNEIOS,
+  BIKES, FALAS, MELHORIAS, PILOTOS, PISTAS, PONTOS_POSICAO, PREMIO_POSICAO, PRECO_MELHORIA, TORNEIOS,
   type DefBike, type DefPiloto, type DefPista, type Melhoria, type Torneio,
 } from './dados';
 import { Entrada } from './entrada';
@@ -69,6 +69,10 @@ class Jogo {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.camera.cam.aspect = window.innerWidth / window.innerHeight;
       this.camera.cam.updateProjectionMatrix();
+    });
+    // trocou de janela no meio da descida: pausa em vez de deixar o piloto sozinho
+    window.addEventListener('blur', () => {
+      if (this.estado === 'corrida' && this.corrida?.fase !== 'fim') this.pausar();
     });
     // o audio so liga com gesto do usuario
     const liga = () => audio.iniciar();
@@ -298,6 +302,8 @@ class Jogo {
           break;
         case 'soco':
           if (e.alvo.ehJogador) {
+            const f = FALAS[e.autor.def.id]?.bate;
+            if (f && Math.random() < 0.35) this.hud.noticia(`<b>${e.autor.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`);
             this.hud.piscarDano();
             this.camera.tremer(e.forte ? 1.2 : 0.7);
             audio.soco(e.forte);
@@ -312,6 +318,8 @@ class Jogo {
           if (e.autor.ehJogador) {
             this.hud.popGrande('DERRUBOU!', '#ffc21a', 110);
             this.hud.noticia(`Você derrubou <b>${e.alvo.def.nome}</b>`);
+            const f = FALAS[e.alvo.def.id]?.cai;
+            if (f) setTimeout(() => this.hud.noticia(`<b>${e.alvo.def.nome}:</b> “${f[Math.floor(Math.random() * f.length)]}”`), 900);
             this.lento(0.3, 0.45);
           } else {
             this.hud.noticia(`<b>${e.autor.def.nome}</b> derrubou <b>${e.alvo.def.nome}</b>`);
@@ -823,10 +831,16 @@ class Jogo {
     const atr = (nome: string, v: number) => `<div class="barra-atr"><span>${nome}</span><div class="trilho"><div class="cheio" style="width:${v * 10}%"></div></div></div>`;
     const acoes: Record<string, () => void> = {};
     const bikesHtml = BIKES.map((b) => {
+      const liberadaPorEstrela = b.estrelas !== undefined && s.estrelas.length >= b.estrelas;
+      if (liberadaPorEstrela && !s.bikes.includes(b.id)) s.bikes.push(b.id);
       const tem = s.bikes.includes(b.id);
       const atual = b.id === s.bikeAtual;
       acoes[`b_${b.id}`] = () => {
         if (tem) s.bikeAtual = b.id;
+        else if (b.estrelas !== undefined) {
+          audio.vaia();
+          return;
+        }
         else if (s.dinheiro >= b.preco) {
           s.dinheiro -= b.preco;
           s.bikes.push(b.id);
@@ -839,7 +853,8 @@ class Jogo {
         salvar(s);
         this.garagem(BIKES.indexOf(b));
       };
-      return `<button class="botao" data-acao="b_${b.id}" ${!tem && s.dinheiro < b.preco ? 'disabled' : ''}><span style="color:${b.cor}">■</span> ${b.nome} <small>${atual ? 'Em uso' : tem ? 'Usar' : `Comprar por R$ ${formatarNumero(b.preco)}`}</small></button>`;
+      const legenda = atual ? 'Em uso' : tem ? 'Usar' : b.estrelas !== undefined ? `Libera com ${b.estrelas} ★ (você tem ${s.estrelas.length})` : `Comprar por R$ ${formatarNumero(b.preco)}`;
+      return `<button class="botao" data-acao="b_${b.id}" ${!tem && (s.dinheiro < b.preco || b.estrelas !== undefined) ? 'disabled' : ''}><span style="color:${b.cor}">■</span> ${b.nome} <small>${legenda}</small></button>`;
     }).join('');
     const melHtml = MELHORIAS.map((m, i) => {
       const nivel = mel[m.id] ?? 0;

@@ -62,6 +62,12 @@ export function desafiosDa(p: DefPista, modo: 'carreira' | 'rapida' | 'relogio')
       progresso: (c) => (c.jogador.quedas ? 'caiu' : 'limpo até aqui'),
       cumprido: (c) => c.jogador.quedas === 0,
     },
+    cidade: {
+      id: 'sequencia',
+      texto: 'Encadear 3 pousos num combo só',
+      progresso: (c) => `x${c.jogador.maiorSequencia}`,
+      cumprido: (c) => c.jogador.maiorSequencia >= 3,
+    },
     cratera: {
       id: 'atalho',
       texto: 'Pegar um atalho e chegar sem cair',

@@ -3,7 +3,7 @@
  * nao espalhado pelo codigo: ajustar dificuldade e mexer neste arquivo.
  */
 
-export type Mundo = 'mata' | 'canion' | 'neve' | 'vulcao';
+export type Mundo = 'mata' | 'canion' | 'neve' | 'vulcao' | 'cidade';
 
 export interface PaletaMundo {
   ceuAlto: string;
@@ -39,6 +39,11 @@ export const PALETAS: Record<Mundo, PaletaMundo> = {
     sol: '#FFFFFF', solForca: 2.6, ambiente: '#BFD2E6',
     terra: '#B9C4CF', terraEscura: '#8E9AA6', chao: '#F2F6FA', chaoAlt: '#E2EAF2', rocha: '#5F6773', gripPista: 0.82,
   },
+  cidade: {
+    ceuAlto: '#4A9BE0', ceuBaixo: '#F6E3C6', neblina: '#E6D9C6', neblinaPerto: 70, neblinaLonge: 360,
+    sol: '#FFE9C9', solForca: 3.1, ambiente: '#C9C2B8',
+    terra: '#7C7F86', terraEscura: '#5E6168', chao: '#6F8257', chaoAlt: '#8E8C80', rocha: '#6E6B66', gripPista: 1.05,
+  },
   vulcao: {
     ceuAlto: '#1B1430', ceuBaixo: '#C2452A', neblina: '#4A2026', neblinaPerto: 40, neblinaLonge: 260,
     sol: '#FFB27A', solForca: 2.7, ambiente: '#B06A66',
@@ -72,6 +77,7 @@ export const PISTAS: DefPista[] = [
   { id: 'tucano', nome: 'Trilha do Tucano', subtitulo: 'Mata fechada, curvas de berma e lombadas', mundo: 'mata', semente: 11, comprimento: 1500, largura: 13, inclinacao: 0.15, sinuosidade: 0.55, saltos: 9, atalhos: 1, mata: 0.85, dificuldade: 1 },
   { id: 'garganta', nome: 'Garganta Vermelha', subtitulo: 'Cânion seco, saltos longos e valas', mundo: 'canion', semente: 27, comprimento: 1750, largura: 14, inclinacao: 0.17, sinuosidade: 0.45, saltos: 12, atalhos: 2, mata: 0.35, dificuldade: 2 },
   { id: 'pico', nome: 'Pico Gelado', subtitulo: 'Neve batida, pouca aderência, muito pinheiro', mundo: 'neve', semente: 43, comprimento: 1900, largura: 12, inclinacao: 0.19, sinuosidade: 0.7, saltos: 11, atalhos: 2, mata: 0.75, dificuldade: 3 },
+  { id: 'cidade', nome: 'Morro da Cidade Alta', subtitulo: 'Descida urbana entre casas, escadas e torcida na janela', mundo: 'cidade', semente: 58, comprimento: 1700, largura: 11, inclinacao: 0.2, sinuosidade: 0.75, saltos: 13, atalhos: 2, mata: 0.15, dificuldade: 3 },
   { id: 'cratera', nome: 'Cratera Negra', subtitulo: 'Rocha vulcânica, lava e o drop do fim do mundo', mundo: 'vulcao', semente: 71, comprimento: 2100, largura: 12, inclinacao: 0.21, sinuosidade: 0.65, saltos: 15, atalhos: 2, mata: 0.3, dificuldade: 4 },
 ];
 
@@ -87,6 +93,8 @@ export interface DefBike {
   controle: number;
   suspensao: number;
   forca: number;
+  /** bike que nao se compra: libera com estrelas de desafio */
+  estrelas?: number;
 }
 
 export const BIKES: DefBike[] = [
@@ -94,6 +102,7 @@ export const BIKES: DefBike[] = [
   { id: 'serrote', nome: 'Serrote', descricao: 'Leve e nervosa. Faz curva em cima de moeda.', preco: 2500, cor: '#1FA7E6', velocidade: 5, aceleracao: 7, controle: 8, suspensao: 4, forca: 3 },
   { id: 'trator', nome: 'Trator', descricao: 'Pesada, estável e bate forte no braço.', preco: 4000, cor: '#4CB944', velocidade: 7, aceleracao: 4, controle: 4, suspensao: 8, forca: 8 },
   { id: 'foguete', nome: 'Foguete', descricao: 'Feita para reta. Na descida ninguém pega.', preco: 7000, cor: '#F2B705', velocidade: 9, aceleracao: 6, controle: 5, suspensao: 5, forca: 5 },
+  { id: 'cometa', nome: 'Cometa', descricao: 'Não se compra: aparece para quem junta 15 estrelas.', preco: 0, estrelas: 15, cor: '#3DFFD0', velocidade: 9, aceleracao: 9, controle: 9, suspensao: 7, forca: 6 },
   { id: 'fenix', nome: 'Fênix', descricao: 'O topo de linha. Para quem já domina a serra.', preco: 14000, cor: '#C13CE6', velocidade: 10, aceleracao: 8, controle: 8, suspensao: 8, forca: 7 },
 ];
 
@@ -144,8 +153,8 @@ export interface Torneio {
 export const TORNEIOS: Torneio[] = [
   { id: 'bronze', nome: 'Copa Barro', pistas: ['tucano', 'garganta'], nivel: 0.78, premio: 1500, rivais: ['tico', 'bia', 'ze', 'nina', 'caio'] },
   { id: 'prata', nome: 'Circuito Pedra', pistas: ['garganta', 'pico', 'tucano'], nivel: 0.92, premio: 3500, requer: 'bronze', rivais: ['tico', 'bia', 'ze', 'nina', 'caio'] },
-  { id: 'ouro', nome: 'Desafio da Serra', pistas: ['pico', 'cratera', 'garganta'], nivel: 1.04, premio: 7000, requer: 'prata', rivais: ['tico', 'bia', 'nina', 'caio', 'neide'] },
-  { id: 'lenda', nome: 'Rei da Montanha', pistas: ['tucano', 'garganta', 'pico', 'cratera'], nivel: 1.15, premio: 15000, requer: 'ouro', rivais: ['bia', 'nina', 'caio', 'neide', 'tico'] },
+  { id: 'ouro', nome: 'Desafio da Serra', pistas: ['pico', 'cidade', 'cratera'], nivel: 1.04, premio: 7000, requer: 'prata', rivais: ['tico', 'bia', 'nina', 'caio', 'neide'] },
+  { id: 'lenda', nome: 'Rei da Montanha', pistas: ['tucano', 'garganta', 'cidade', 'pico', 'cratera'], nivel: 1.15, premio: 15000, requer: 'ouro', rivais: ['bia', 'nina', 'caio', 'neide', 'tico'] },
 ];
 
 export const PONTOS_POSICAO = [10, 8, 6, 4, 2, 1];
@@ -180,3 +189,13 @@ export const MANOBRAS: Record<string, DefManobra> = {
   '1234': { nome: 'Superman Sem Mão', pontos: 1200, pose: 'superman' },
 };
 export const ASSINATURA: DefManobra = { nome: 'VOO DO CONDOR', pontos: 5000, pose: 'assinatura' };
+
+/** o que cada rival fala quando bate (bate) e quando cai por sua causa (cai) */
+export const FALAS: Record<string, { bate: string[]; cai: string[] }> = {
+  tico: { bate: ['Freio é pra quem tem medo!', 'Licença, tô com pressa!'], cai: ['Ei! Isso não vale!', 'Volto já, me espera...'] },
+  bia: { bate: ['Cotovelo de aço, meu bem.', 'Essa linha é minha.', 'Sai da frente!'], cai: ['Você vai ver na próxima curva.', 'Anotei sua placa.'] },
+  ze: { bate: ['Sem ofensa, é trabalho.', 'Desculpa, escorregou.'], cai: ['Tudo bem, eu sempre chego.', 'Ai, minha coluna.'] },
+  nina: { bate: ['Abre espaço pro mortal!', 'Olha pra cima!'], cai: ['Nem doeu. Doeu sim.', 'Errou meu ângulo.'] },
+  caio: { bate: ['Mão pesada, falei.', 'Gostou? Tem mais.', 'Aqui é na base do braço!'], cai: ['Isso vai ter volta.', 'Sorte de principiante.'] },
+  neide: { bate: ['Respeita os mais velhos, criança.', 'Na minha época a gente descia sem freio.'], cai: ['Ora, que petulância!', 'Meu tricô me esperando e eu aqui.'] },
+};

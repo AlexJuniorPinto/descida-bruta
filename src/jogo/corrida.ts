@@ -212,6 +212,7 @@ export class Corrida implements Mundo {
           c = { ...cj, botoes: cj.botoes, socoE: pd.socoE, socoD: pd.socoD, turbo: pd.turbo, arremessar: pd.arremessar };
           pd.socoE = pd.socoD = pd.turbo = pd.arremessar = false;
         } else {
+          this.ias[i - 1].podeBrigar = this.tempo > 4;
           c = this.ias[i - 1].pensar(PASSO, this.pista, this.jogador, this.pilotos);
           if (!primeiro) {
             c = { ...c, socoE: false, socoD: false, turbo: false, arremessar: false };
