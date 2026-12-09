@@ -53,6 +53,8 @@ class Jogo {
   private fpsQuadros = 0;
   /** dicas de contexto ja mostradas nesta sessao (cada uma aparece uma vez) */
   private dicas = new Set<string>();
+  /** media de quadros por segundo na corrida, para baixar a qualidade se precisar */
+  private medidaFps = { tempo: 0, quadros: 0, ajustes: 0 };
 
   constructor() {
     const canvas = document.getElementById('jogo') as HTMLCanvasElement;
@@ -232,15 +234,51 @@ class Jogo {
     this.mundo.cenario.atualizar(dt, cam.position, alvo);
   }
 
+  /** maquina fraca: abaixo de 35 quadros por segundo, baixa a resolucao e depois a sombra */
+  private ajustarQualidade(dtReal: number) {
+    const f = this.medidaFps;
+    f.tempo += dtReal;
+    f.quadros++;
+    if (f.tempo < 4) return;
+    const fps = f.quadros / f.tempo;
+    f.tempo = 0;
+    f.quadros = 0;
+    if (fps >= 35 || f.ajustes >= 3) return;
+    const o = this.save.opcoes;
+    f.ajustes++;
+    if (o.resolucao > 0.75) o.resolucao = 0.75;
+    else if (o.sombras) {
+      o.sombras = false;
+      this.renderer.shadowMap.enabled = false;
+      this.cena.traverse((m) => {
+        const mat = (m as THREE.Mesh).material as THREE.Material | undefined;
+        if (mat) mat.needsUpdate = true;
+      });
+    } else if (o.resolucao > 0.5) o.resolucao = 0.5;
+    else return;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5) * o.resolucao);
+    salvar(this.save);
+    this.hud.noticia('Qualidade ajustada para manter a fluidez (veja em Opções)');
+  }
+
   private atualizarCorrida(dt: number, dtReal: number) {
     const c = this.corrida!;
     const m = this.mundo!;
+    if (c.fase === 'correndo') this.ajustarQualidade(dtReal);
     c.atualizar(dt, this.entrada);
     this.tratarEventos(c.eventos);
     c.eventos.length = 0;
     const j = c.jogador;
     if (c.fase === 'contagem' && c.tempo < -1.0) this.camera.abertura((c.tempo + 3.6) / 2.6, j, m.pista);
-    else this.camera.atualizar(dtReal, j, m.pista, j.turbo > 0);
+    else {
+      // cruzou a chegada: a camera solta e gira em volta do piloto ate o resultado
+      this.camera.modo = c.fase === 'fim' && !c.jogador2 && c.tempoFim > 0.6 ? 'orbita' : 'perseguir';
+      this.camera.atualizar(dtReal, j, m.pista, j.turbo > 0);
+    }
+    if (c.fase === 'fim' && !c.jogador2 && c.posicaoDe(j) <= 3 && Math.random() < 0.5) {
+      const a = Math.random() * Math.PI * 2;
+      c.particulas.emitir(j.pos.x + Math.cos(a) * 3, j.pos.y + 4 + Math.random() * 3, j.pos.z + Math.sin(a) * 3, 0, 4, 0, 6, 'faisca');
+    }
     const j2 = c.jogador2;
     if (j2) {
       if (c.fase === 'contagem' && c.tempo < -1.0) this.camera2.abertura((c.tempo + 3.6) / 2.6, j2, m.pista);
@@ -783,6 +821,7 @@ class Jogo {
           <button class="botao" data-acao="duelo">Duelo <small>2 jogadores, tela dividida</small></button>
           <button class="botao" data-acao="garagem">Garagem <small>Bikes e melhorias</small></button>
           <button class="botao" data-acao="ajuda">Como jogar</button>
+          <button class="botao" data-acao="recordes">Recordes</button>
           <button class="botao" data-acao="opcoes">Opções</button>
         </div>
         <div style="position:absolute;top:5vh;right:5vw;text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div><div class="rotulo" style="margin-top:10px">Estrelas</div><div class="estrelas" style="font-size:24px">★ ${s.estrelas.length} / ${PISTAS.length * 6}</div></div>
@@ -793,6 +832,7 @@ class Jogo {
         rapida: () => this.escolherPista('rapida'),
         relogio: () => this.escolherPista('relogio'),
         duelo: () => this.escolherPista('duelo'),
+        recordes: () => this.recordes(),
         garagem: () => this.garagem(),
         ajuda: () => this.comoJogar(() => this.menuPrincipal(5)),
         opcoes: () => this.opcoes(),
@@ -1131,8 +1171,39 @@ class Jogo {
           this.opcoes(5);
         },
       },
-      () => this.menuPrincipal(6),
+      () => this.menuPrincipal(7),
       foco
+    );
+  }
+
+  private recordes() {
+    const s = this.save;
+    const e = s.estatisticas;
+    const linhas = PISTAS.map((p) => {
+      const r = s.recordes[p.id];
+      const est = ['rapida', 'relogio'].map((m) => desafiosDa(p, m as 'rapida').map((d) => (s.estrelas.includes(chaveEstrela(p.id, m, d.id)) ? '★' : '<span class="apagada">★</span>')).join('')).join(' ');
+      return `<tr><td>${p.nome}</td><td class="num">${r && isFinite(r.tempo) ? formatarTempo(r.tempo) : '—'}</td><td class="num">${r ? formatarNumero(r.pontos) : '—'}</td><td><span class="estrelas">${est}</span></td></tr>`;
+    }).join('');
+    this.menu.mostrar(
+      `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
+        <div class="rotulo">Recordes</div><h1 class="titulo-jogo" style="font-size:72px">Sua serra</h1>
+        <div class="grade-2" style="margin-top:16px;max-width:1100px;align-items:start">
+          <div class="cartao"><table class="tabela"><tr><th>Pista</th><th>Melhor tempo</th><th>Manobras</th><th>Estrelas (corrida · relógio)</th></tr>${linhas}</table></div>
+          <div class="cartao"><div class="premio">
+            <span>Corridas</span><span class="num">${e.corridas}</span>
+            <span>Vitórias</span><span class="num">${e.vitorias}</span>
+            <span>Rivais derrubados</span><span class="num">${e.derrubadas}</span>
+            <span>Quedas</span><span class="num">${e.quedas}</span>
+            <span>Maior combo</span><span class="num">${formatarNumero(e.maiorCombo)}</span>
+            <span>Maior voo</span><span class="num">${e.maiorAr.toFixed(1).replace('.', ',')} s</span>
+            <span>Estrelas</span><span class="num">${s.estrelas.length} / ${PISTAS.length * 6}</span>
+            <span>Campeonatos vencidos</span><span class="num">${Object.values(s.torneios).filter((t) => t.vencido).length} / ${TORNEIOS.length}</span>
+          </div></div>
+        </div>
+        <div class="menu"><button class="botao" data-acao="voltar">Voltar</button></div>
+      </div>`,
+      { voltar: () => this.menuPrincipal(6) },
+      () => this.menuPrincipal(6)
     );
   }
 }

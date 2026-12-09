@@ -876,6 +876,7 @@ export class Piloto {
       inclinacao: this.inclinacaoVis,
       pedalando: pedala && c.sprint,
       guidaoAng: this.noChao ? this.virarSuave * -0.25 : 0,
+      agachado: this.noChao && !pedala ? clamp((vel - 13) / 7, 0, 1) : 0,
     });
     // pisca quando invulneravel
     vis.raiz.visible = this.invuln <= 0 || Math.floor(this.invuln * 12) % 2 === 0;

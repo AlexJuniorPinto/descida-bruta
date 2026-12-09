@@ -85,6 +85,8 @@ export interface EstadoVisual {
   pedalando: boolean;
   /** guidao virando (rad) */
   guidaoAng: number;
+  /** posicao aerodinamica em velocidade alta (0..1) */
+  agachado?: number;
 }
 
 export class Visual {
@@ -247,11 +249,11 @@ export class Visual {
     this.bike.updateMatrix();
     this.bm.copy(this.bike.matrix);
 
-    const agacha = e.compressao * 0.22;
+    const agacha = e.compressao * 0.22 + (e.agachado ?? 0) * 0.16;
     const balanco = e.pedalando ? Math.sin(e.pedalAng * 2) * 0.03 : 0;
     const quadril = v3(0, 1.0 - agacha + balanco, -0.22);
     if (alv?.quadril) quadril.addScaledVector(alv.quadril, w);
-    const peito = v3(0, 1.38 - agacha * 0.8, 0.07);
+    const peito = v3(0, 1.38 - agacha * 0.8 - (e.agachado ?? 0) * 0.1, 0.07 + (e.agachado ?? 0) * 0.1);
     if (alv?.peito) peito.addScaledVector(alv.peito, w);
     // inclina o tronco para dentro da curva
     peito.x -= Math.sin(e.inclinacao) * 0.18;
