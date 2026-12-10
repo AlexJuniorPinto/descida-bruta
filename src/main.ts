@@ -14,8 +14,9 @@ import { BONUS_ESTRELA, chaveEstrela, desafiosDa } from './jogo/desafios';
 import { dslBike, ESTILOS } from './modelos/bike';
 import { dslProjetil } from './modelos/cenario';
 import { dslPiloto } from './modelos/piloto';
-import { compilarModelo, type ModeloCompilado } from './motor';
+import { compilarModelo, type DetalheModelo, type ModeloCompilado } from './motor';
 import { construirCenario, type Cenario } from './mundo/cenario';
+import { criarAmbiente } from './mundo/ambiente';
 import { Pista } from './mundo/pista';
 import { carregar, LIVRE, salvar, saveNovo, trocarVersao, type Save } from './save';
 import { Hud } from './ui/hud';
@@ -28,6 +29,11 @@ type Estado = 'boot' | 'titulo' | 'menu' | 'carregando' | 'corrida' | 'pausa' | 
 const ORD = (n: number) => `${n}º`;
 /** celular: tela de densidade 3 desenhada a 1,25 ja fica nitida e custa metade */
 const LIMITE_DPR = ehToque ? 1.25 : 1.5;
+/** A bike e quase toda analitica (hard-surface), entao 'lod1' e barato em qualquer aparelho e
+ * deixa os cilindros lisos. O piloto e de SDF, onde o 'lod1' multiplica os triangulos por seis
+ * pilotos: fica com 'lod2', e o casco, que carrega o desenho dele, pede grade 'high' */
+const DETALHE_BIKE: DetalheModelo = 'lod1';
+const DETALHE_PILOTO: DetalheModelo = 'lod2';
 /** texto de controle: teclado no computador, gesto no celular */
 const T = (teclado: string, toque: string) => (ehToque ? toque : teclado);
 
@@ -134,7 +140,7 @@ class Jogo {
   private async boot() {
     this.mostrarCarregando('Montando a bike no motor relacional', 0.05);
     await this.esperarQuadro();
-    const [bike, piloto, garrafa] = await Promise.all([compilarModelo(dslBike()), compilarModelo(dslPiloto()), compilarModelo(dslProjetil())]);
+    const [bike, piloto, garrafa] = await Promise.all([compilarModelo(dslBike(), undefined, DETALHE_BIKE), compilarModelo(dslPiloto(), undefined, DETALHE_PILOTO), compilarModelo(dslProjetil())]);
     this.modelos = { bike, bikes: { viralata: bike }, piloto, garrafa };
     await this.carregarMundo(PISTAS[0]);
     this.esconderCarregando();
@@ -170,6 +176,9 @@ class Jogo {
     const p = cenario.paleta;
     this.cena.fog = new THREE.Fog(p.neblina, p.neblinaPerto, p.neblinaLonge);
     this.cena.background = new THREE.Color(p.neblina);
+    // reflexo do ceu do mundo nos metais e vernizes dos modelos do motor
+    this.cena.environment = criarAmbiente(this.renderer, p, def.mundo);
+    this.cena.environmentIntensity = cenario.intensidadeAmbiente;
     this.mundo = { pista, cenario };
     // compila os shaders antes da largada: sem engasgo no primeiro quadro
     this.renderer.compile(this.cena, this.camera.cam);
@@ -573,7 +582,7 @@ class Jogo {
       if (this.modelos.bikes[id] || !ESTILOS[id]) continue;
       this.mostrarCarregando('Montando as bikes', 0.96);
       await this.esperarQuadro();
-      this.modelos.bikes[id] = await compilarModelo(dslBike(ESTILOS[id]));
+      this.modelos.bikes[id] = await compilarModelo(dslBike(ESTILOS[id]), undefined, DETALHE_BIKE);
     }
     this.mostrarCarregando('Alinhando na largada', 0.97);
     await this.esperarQuadro();

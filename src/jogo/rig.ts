@@ -121,7 +121,7 @@ export class Visual {
     // rodas: cada roda vira um grupo no eixo, para girar
     const montarRoda = (suf: string, eixo: readonly number[], grupo: THREE.Group) => {
       grupo.position.set(eixo[0], eixo[1], eixo[2]);
-      for (const id of [`pneu_${suf}`, `aro_${suf}`, `cubo_${suf}`, `disco_${suf}`, `cassete_${suf}`, `raio_${suf}_0`, `raio_${suf}_1`, `raio_${suf}_2`]) {
+      for (const id of [`pneu_${suf}`, `aro_${suf}`, `cubo_${suf}`, `disco_${suf}`, `cassete_${suf}`, `blocos_${suf}`, `raio_${suf}_0`]) {
         for (const o of pegarNo(b, id)) {
           o.position.sub(grupo.position);
           grupo.add(o);
@@ -199,13 +199,17 @@ export class Visual {
     };
     const juntaB = um('junta_braco');
     const juntaP = um('junta_perna');
+    const cotoveleira = um('cotoveleira');
     this.juntas = {
       ombro: [juntaB, juntaB.clone(true)],
-      cotovelo: [juntaB.clone(true), juntaB.clone(true)],
+      cotovelo: [cotoveleira, cotoveleira.clone(true)],
       joelho: [juntaP, juntaP.clone(true)],
     };
-    // capacete fundido + viseira: o centro da cabeca vira a origem
-    for (const id of ['capacete', 'viseira']) {
+    // peitoral: filho do tronco, que o carrega na inclinacao e no esticar. O no do motor
+    // foi compilado no mesmo centro do tronco, entao a posicao local ja e a certa
+    this.tronco.add(um('peitoral'));
+    // capacete fundido + viseira + listra: o centro da cabeca vira a origem
+    for (const id of ['capacete', 'viseira', 'listra']) {
       for (const o of pegarNo(p, id)) {
         o.position.y -= 1.0;
         this.cabeca.add(o);

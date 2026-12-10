@@ -1,10 +1,14 @@
-import { cena, mat, no, tubo, type V3 } from './dsl';
+import { barra, cena, mat, no, type V3 } from './dsl';
 
 /**
  * Bike de downhill de suspensao total, frente para +Z, chao em y = 0.
  * Medidas de bike de verdade: roda 27,5" (raio ~0,37 m com pneu), entre-eixos 1,22 m,
  * guidao de 780 mm. As rodas, a pedivela e o garfo sao nos separados para o jogo girar e
  * comprimir cada um; o material 'quadro' e trocado pela cor de cada piloto.
+ *
+ * Tubos, pneus, aros e pecas de corte reto sao todos do nucleo hard-surface (cilindros,
+ * caixas chanfradas e lathe): superficie analitica, lisa em qualquer resolucao e barata. O
+ * SDF organico fica so para o que nao e reto.
  */
 export const RAIO_RODA = 0.37;
 export const EIXO_TRAS: V3 = [0, RAIO_RODA, -0.6];
@@ -41,27 +45,74 @@ export const ESTILOS: Record<string, EstiloBike> = {
   fenix: { id: 'fenix', tubo: 1.08, pneu: 0.05, coroaDupla: true, garfo: '#C9A227', aro: '#C9A227', mola: '#FF3B1F' },
 };
 
+/**
+ * Perfil (raio, eixo) do pneu: uma superelipse, mais cheia que um toro, com ombro e
+ * banda de rodagem retos. A volta comeca na parte de dentro, onde a emenda do lathe some
+ * atras do aro. O sentido (anti-horario no plano raio x eixo) deixa a normal para fora.
+ */
+function perfilPneu(rc: number, meiaLargura: number, meiaAltura: number, n = 2.5, passos = 18): [number, number][] {
+  const expo = 2 / n;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= passos; i++) {
+    const t = Math.PI + (i / passos) * Math.PI * 2;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    pts.push([rc + Math.sign(c) * Math.abs(c) ** expo * meiaAltura, Math.sign(s) * Math.abs(s) ** expo * meiaLargura]);
+  }
+  return pts;
+}
+
+/**
+ * Roda de superficie analitica. O SDF avulso do motor tem grade de 16 a 26 celulas na maior
+ * dimensao, e um pneu fino de 74 cm de diametro saia rasgado; o lathe do hard-surface e
+ * liso em qualquer resolucao, tem a banda de rodagem certa e custa menos triangulos.
+ */
 function roda(sufixo: string, c: V3, e: EstiloBike) {
+  const w = e.pneu; // meia largura do pneu
+  const rc = RAIO_RODA - w; // raio do centro da secao do pneu
+  const raioAro = rc - w * 0.92; // dentro do pneu, onde ele toca o aro
+  const raioCubo = 0.04;
+  const raioRaio = raioAro - 0.012;
+  const meioRaio = (raioCubo + raioRaio) / 2;
+  const nBlocos = 40;
   return [
-    no(`pneu_${sufixo}`, 'wheel', 'organic_sdf', 'torus', c, {
-      radius: RAIO_RODA - e.pneu,
-      tubeRadius: e.pneu,
+    no(`pneu_${sufixo}`, 'wheel', 'hard_surface', 'lathe_profile', c, {
+      points2d: perfilPneu(rc, w, w),
+      // 44 lados dao 1 mm de erro numa roda de 37 cm de raio: nao se ve
+      segments: 44,
       rotationDeg: [0, 0, 90],
       material: 'pneu',
-      resolution: 'high',
     }),
-    no(`aro_${sufixo}`, 'rim', 'organic_sdf', 'torus', c, {
-      // aro por dentro do pneu, sem encostar: dois toros que se cruzam desenham dentes
-      // serrilhados na borda. E onde a cor de cada bike se ve com a roda girando
-      radius: RAIO_RODA - e.pneu * 2 - 0.021,
-      tubeRadius: 0.02,
+    // blocos de rodagem: uma malha instanciada por roda, o que faz a roda parecer girar
+    // (a ancora e o centro da roda; a matriz radial empurra cada bloco ate a borda)
+    no(`blocos_${sufixo}`, 'tread', 'hard_surface', 'chamfer_box', c, {
+      size: [w * 1.25, 0.016, 0.034],
+      bevelSize: 0.001,
+      radial_array: { count: nBlocos, radius: RAIO_RODA - 0.004, axis: 'x' },
+      material: 'pneu',
+    }),
+    no(`aro_${sufixo}`, 'rim', 'hard_surface', 'lathe_profile', c, {
+      // calha do aro: parede alta nas duas bordas, fundo estreito; e onde a cor da bike aparece
+      points2d: [
+        [raioAro - 0.022, -0.02],
+        [raioAro + 0.004, -0.024],
+        [raioAro + 0.004, -0.014],
+        [raioAro - 0.008, -0.01],
+        [raioAro - 0.008, 0.01],
+        [raioAro + 0.004, 0.014],
+        [raioAro + 0.004, 0.024],
+        [raioAro - 0.022, 0.02],
+        [raioAro - 0.022, -0.02],
+      ],
+      segments: 40,
       rotationDeg: [0, 0, 90],
       material: 'aro',
-      resolution: 'high',
     }),
     no(`cubo_${sufixo}`, 'hub', 'hard_surface', 'bevel_cylinder', c, {
-      radius: 0.035,
-      height: 0.14,
+      radius: raioCubo,
+      height: 0.12,
+      bevelSize: 0.008,
+      segments: 20,
       rotationDeg: [0, 0, 90],
       material: 'aco',
     }),
@@ -69,17 +120,19 @@ function roda(sufixo: string, c: V3, e: EstiloBike) {
       radius: 0.1,
       height: 0.006,
       bevelSize: 0.002,
+      segments: 28,
       rotationDeg: [0, 0, 90],
       material: 'aco',
     }),
-    // tres raios cruzados no cubo viram seis pontas visiveis: a roda parece girar
-    ...[0, 60, 120].map((ang, i) =>
-      no(`raio_${sufixo}_${i}`, 'spoke', 'organic_sdf', 'capsule', c, {
-        size: [0.014, (RAIO_RODA - e.pneu * 2) * 2, 0.014],
-        rotationDeg: [ang, 0, 0],
-        material: 'raio',
-      })
-    ),
+    // raios: uma malha instanciada, do cubo ao aro, em estrela
+    no(`raio_${sufixo}_0`, 'spoke', 'hard_surface', 'bevel_cylinder', c, {
+      radius: 0.0032,
+      height: raioRaio - raioCubo,
+      bevelSize: 0.0005,
+      segments: 6,
+      radial_array: { count: 16, radius: meioRaio, axis: 'x' },
+      material: 'raio',
+    }),
   ];
 }
 
@@ -100,6 +153,8 @@ export function dslBike(e: EstiloBike = ESTILOS.viralata) {
   const lado = (x: number, p: V3): V3 => [x, p[1], p[2]];
   // lado da transmissao e o direito do piloto (-X): corrente, cassete e coroa ficam ali
   const xT = -0.07;
+  const rBengala = 0.026 * Math.max(0.9, t);
+  const rPerna = 0.035 * Math.max(0.9, t);
   return cena(
     `bike_${e.id}`,
     'vehicle',
@@ -117,119 +172,80 @@ export function dslBike(e: EstiloBike = ESTILOS.viralata) {
     [
       ...roda('t', cx, e),
       ...roda('f', cf, e),
-      tubo('tubo_inferior', 'frame', [mc, [0, 0.55, 0.2], caixaDirecaoBaixo], 0.038 * t, 'quadro'),
-      tubo('tubo_superior', 'frame', [topoSelim, [0, 0.86, 0.12], caixaDirecaoAlto], 0.03 * t, 'quadro'),
-      tubo('tubo_selim', 'frame', [mc, topoSelim], 0.032 * t, 'quadro'),
-      tubo('caixa_direcao', 'frame', [caixaDirecaoBaixo, caixaDirecaoAlto], 0.044 * Math.max(1, t), 'quadro'),
-      tubo('balanca_d', 'frame', [[0.06, mc[1], mc[2]], [0.065, 0.4, -0.35], [0.07, cx[1], cx[2]]], 0.026 * t, 'quadro'),
-      tubo('balanca_e', 'frame', [[-0.06, mc[1], mc[2]], [-0.065, 0.4, -0.35], [-0.07, cx[1], cx[2]]], 0.026 * t, 'quadro'),
-      tubo('suporte_d', 'frame', [[0.05, 0.66, -0.18], [0.07, cx[1] + 0.02, cx[2]]], 0.02 * t, 'quadro'),
-      tubo('suporte_e', 'frame', [[-0.05, 0.66, -0.18], [-0.07, cx[1] + 0.02, cx[2]]], 0.02 * t, 'quadro'),
+      // quadro: cada tubo que dobra e feito de duas barras
+      barra('tubo_inferior_a', 'frame', mc, [0, 0.55, 0.2], 0.038 * t, 'quadro'),
+      barra('tubo_inferior_b', 'frame', [0, 0.55, 0.2], caixaDirecaoBaixo, 0.038 * t, 'quadro'),
+      barra('tubo_superior_a', 'frame', topoSelim, [0, 0.86, 0.12], 0.03 * t, 'quadro'),
+      barra('tubo_superior_b', 'frame', [0, 0.86, 0.12], caixaDirecaoAlto, 0.03 * t, 'quadro'),
+      barra('tubo_selim', 'frame', mc, topoSelim, 0.032 * t, 'quadro'),
+      barra('caixa_direcao', 'frame', caixaDirecaoBaixo, caixaDirecaoAlto, 0.044 * Math.max(1, t), 'quadro'),
+      ...([1, -1] as const).flatMap((s) => {
+        const n = s > 0 ? 'd' : 'e';
+        return [
+          barra(`balanca_${n}_a`, 'frame', [0.06 * s, mc[1], mc[2]], [0.065 * s, 0.4, -0.35], 0.026 * t, 'quadro'),
+          barra(`balanca_${n}_b`, 'frame', [0.065 * s, 0.4, -0.35], [0.07 * s, cx[1], cx[2]], 0.026 * t, 'quadro'),
+          barra(`suporte_${n}`, 'frame', [0.05 * s, 0.66, -0.18], [0.07 * s, cx[1] + 0.02, cx[2]], 0.02 * t, 'quadro'),
+        ];
+      }),
       // amortecedor: corpo e mola, do quadro ao balanco
-      tubo('amortecedor', 'shock', [[0, 0.68, -0.02], [0, 0.46, -0.2]], 0.022, 'aco'),
-      tubo('mola', 'shock', [[0, 0.63, -0.06], [0, 0.51, -0.16]], 0.034, 'mola'),
-      // garfo: duas bengalas ate o eixo da frente
-      tubo('bengala_d', 'fork', [lado(0.075, topoBengala), lado(0.075, fundoBengala)], 0.026 * Math.max(0.9, t), 'aco'),
-      tubo('bengala_e', 'fork', [lado(-0.075, topoBengala), lado(-0.075, fundoBengala)], 0.026 * Math.max(0.9, t), 'aco'),
-      // pernas do garfo: mais grossas, do meio da bengala ao eixo
-      tubo('perna_d', 'fork', [lado(0.075, meioBengala), lado(0.075, fundoBengala)], 0.035 * Math.max(0.9, t), 'garfo'),
-      tubo('perna_e', 'fork', [lado(-0.075, meioBengala), lado(-0.075, fundoBengala)], 0.035 * Math.max(0.9, t), 'garfo'),
+      barra('amortecedor', 'shock', [0, 0.68, -0.02], [0, 0.46, -0.2], 0.022, 'aco'),
+      barra('mola', 'shock', [0, 0.63, -0.06], [0, 0.51, -0.16], 0.034, 'mola', { redonda: true }),
+      // garfo: duas bengalas ate o eixo da frente e, por fora, as pernas mais grossas
+      barra('bengala_d', 'fork', lado(0.075, topoBengala), lado(0.075, fundoBengala), rBengala, 'aco'),
+      barra('bengala_e', 'fork', lado(-0.075, topoBengala), lado(-0.075, fundoBengala), rBengala, 'aco'),
+      barra('perna_d', 'fork', lado(0.075, meioBengala), lado(0.075, fundoBengala), rPerna, 'garfo', { redonda: true }),
+      barra('perna_e', 'fork', lado(-0.075, meioBengala), lado(-0.075, fundoBengala), rPerna, 'garfo', { redonda: true }),
       ...(e.coroaDupla
-        ? [
-            no('coroa_garfo', 'fork', 'organic_sdf', 'rounded_box', [0, 0.93, 0.37], {
-              size: [0.2, 0.04, 0.07],
-              cornerRadius: 0.015,
-              material: 'garfo',
-            }),
-          ]
+        ? [no('coroa_garfo', 'fork', 'hard_surface', 'chamfer_box', [0, 0.93, 0.37], { size: [0.2, 0.04, 0.07], bevelSize: 0.012, material: 'garfo' })]
         : []),
-      no('coroa_baixa', 'fork', 'organic_sdf', 'rounded_box', [0, 0.73, 0.44], {
-        size: [0.2, 0.045, 0.075],
-        cornerRadius: 0.016,
-        material: 'garfo',
-      }),
-      no('mesa', 'stem', 'organic_sdf', 'rounded_box', [0, 0.99, 0.39], {
-        size: [0.05, 0.05, 0.08],
-        cornerRadius: 0.015,
-        material: 'aco',
-      }),
-      no('guidao', 'bar', 'organic_sdf', 'capsule', GUIDAO, {
-        // mais grosso que o de verdade (31,8 mm na mesa): fino assim some a 5 m de camera
-        size: [0.042, 0.78, 0.042],
-        rotationDeg: [0, 0, 90],
-        material: 'garfo',
-      }),
-      no('manopla_d', 'grip', 'organic_sdf', 'capsule', [0.33, GUIDAO[1], GUIDAO[2]], {
-        size: [0.056, 0.13, 0.056],
-        rotationDeg: [0, 0, 90],
-        material: 'selim',
-      }),
-      no('manopla_e', 'grip', 'organic_sdf', 'capsule', [-0.33, GUIDAO[1], GUIDAO[2]], {
-        size: [0.056, 0.13, 0.056],
-        rotationDeg: [0, 0, 90],
-        material: 'selim',
-      }),
+      no('coroa_baixa', 'fork', 'hard_surface', 'chamfer_box', [0, 0.73, 0.44], { size: [0.2, 0.045, 0.075], bevelSize: 0.013, material: 'garfo' }),
+      no('mesa', 'stem', 'hard_surface', 'chamfer_box', [0, 0.99, 0.39], { size: [0.05, 0.05, 0.08], bevelSize: 0.012, material: 'aco' }),
+      // mais grosso que o de verdade (31,8 mm na mesa): fino assim some a 5 m de camera
+      barra('guidao', 'bar', [-0.39, GUIDAO[1], GUIDAO[2]], [0.39, GUIDAO[1], GUIDAO[2]], 0.021, 'garfo', { redonda: true }),
+      barra('manopla_d', 'grip', [0.265, GUIDAO[1], GUIDAO[2]], [0.395, GUIDAO[1], GUIDAO[2]], 0.029, 'selim', { redonda: true }),
+      barra('manopla_e', 'grip', [-0.265, GUIDAO[1], GUIDAO[2]], [-0.395, GUIDAO[1], GUIDAO[2]], 0.029, 'selim', { redonda: true }),
       // manetes de freio: saem de dentro da manopla para a frente, onde ficam os dedos
-      tubo('manete_d', 'lever', [[0.24, GUIDAO[1] + 0.01, GUIDAO[2] + 0.01], [0.29, GUIDAO[1] - 0.01, GUIDAO[2] + 0.09]], 0.009, 'aco'),
-      tubo('manete_e', 'lever', [[-0.24, GUIDAO[1] + 0.01, GUIDAO[2] + 0.01], [-0.29, GUIDAO[1] - 0.01, GUIDAO[2] + 0.09]], 0.009, 'aco'),
+      barra('manete_d', 'lever', [0.24, GUIDAO[1] + 0.01, GUIDAO[2] + 0.01], [0.29, GUIDAO[1] - 0.01, GUIDAO[2] + 0.09], 0.009, 'aco', { redonda: true }),
+      barra('manete_e', 'lever', [-0.24, GUIDAO[1] + 0.01, GUIDAO[2] + 0.01], [-0.29, GUIDAO[1] - 0.01, GUIDAO[2] + 0.09], 0.009, 'aco', { redonda: true }),
       // pincas de freio: abracam o disco de cada roda
-      no('pinca_t', 'brake', 'organic_sdf', 'rounded_box', [0.07, cx[1] + 0.07, cx[2] + 0.06], {
-        size: [0.04, 0.06, 0.07],
-        cornerRadius: 0.012,
-        material: 'garfo',
-      }),
-      no('selim', 'seat', 'organic_sdf', 'rounded_box', SELIM, {
-        size: [0.13, 0.05, 0.27],
-        cornerRadius: 0.022,
-        rotationDeg: [-6, 0, 0],
-        material: 'selim',
-      }),
+      no('pinca_t', 'brake', 'hard_surface', 'chamfer_box', [0.07, cx[1] + 0.07, cx[2] + 0.06], { size: [0.04, 0.06, 0.07], bevelSize: 0.011, material: 'garfo' }),
+      no('selim', 'seat', 'hard_surface', 'chamfer_box', SELIM, { size: [0.13, 0.05, 0.27], bevelSize: 0.018, rotationDeg: [-6, 0, 0], material: 'selim' }),
       // cassete no cubo de tras e a corrente da coroa ate ele, por cima e por baixo
       no('cassete_t', 'cog', 'hard_surface', 'bevel_cylinder', [xT, cx[1], cx[2]], {
         radius: 0.055,
         height: 0.03,
         bevelSize: 0.004,
+        segments: 20,
         rotationDeg: [0, 0, 90],
         material: 'aco',
       }),
-      tubo('corrente_cima', 'chain', [[xT, mc[1] + 0.085, mc[2]], [xT, cx[1] + 0.055, cx[2]]], 0.007, 'corrente'),
-      tubo('corrente_baixo', 'chain', [[xT, mc[1] - 0.085, mc[2]], [xT, cx[1] - 0.1, cx[2] + 0.12], [xT, cx[1] - 0.055, cx[2]]], 0.007, 'corrente'),
+      barra('corrente_cima', 'chain', [xT, mc[1] + 0.085, mc[2]], [xT, cx[1] + 0.055, cx[2]], 0.007, 'corrente'),
+      barra('corrente_baixo_a', 'chain', [xT, mc[1] - 0.085, mc[2]], [xT, cx[1] - 0.1, cx[2] + 0.12], 0.007, 'corrente'),
+      barra('corrente_baixo_b', 'chain', [xT, cx[1] - 0.1, cx[2] + 0.12], [xT, cx[1] - 0.055, cx[2]], 0.007, 'corrente'),
       // pedivela: coroa e bracos num no proprio, para girar quando pedala
       no('coroa', 'crank', 'hard_surface', 'bevel_cylinder', [xT, mc[1], mc[2]], {
         radius: 0.085,
         height: 0.01,
         bevelSize: 0.003,
+        segments: 28,
         rotationDeg: [0, 0, 90],
         material: 'aco',
       }),
       // dois bracos de pedivela, um de cada lado e em sentidos opostos, como na bike de
       // verdade; antes era uma barra so no meio do quadro e o pe pisava no ar
-      no('pedivela', 'crank', 'organic_sdf', 'capsule', [0.1, mc[1] - PEDIVELA / 2, mc[2]], {
-        size: [0.03, PEDIVELA + 0.04, 0.03],
-        material: 'aco',
-      }),
-      no('pedivela_e', 'crank', 'organic_sdf', 'capsule', [-0.1, mc[1] + PEDIVELA / 2, mc[2]], {
-        size: [0.03, PEDIVELA + 0.04, 0.03],
-        material: 'aco',
-      }),
+      barra('pedivela', 'crank', [0.1, mc[1] + 0.02, mc[2]], [0.1, mc[1] - PEDIVELA - 0.02, mc[2]], 0.016, 'aco', { redonda: true }),
+      barra('pedivela_e', 'crank', [-0.1, mc[1] - 0.02, mc[2]], [-0.1, mc[1] + PEDIVELA + 0.02, mc[2]], 0.016, 'aco', { redonda: true }),
       no('eixo_pedivela', 'crank', 'hard_surface', 'bevel_cylinder', mc, {
         radius: 0.025,
         height: 0.22,
         bevelSize: 0.004,
+        segments: 16,
         rotationDeg: [0, 0, 90],
         material: 'aco',
       }),
       // pedais plataforma: o rig mantem os dois nivelados enquanto a pedivela gira
-      no('pedal_e', 'pedal', 'organic_sdf', 'rounded_box', [PEDAL_X, mc[1] - PEDIVELA, mc[2]], {
-        size: [0.1, 0.025, 0.1],
-        cornerRadius: 0.01,
-        material: 'selim',
-      }),
-      no('pedal_d', 'pedal', 'organic_sdf', 'rounded_box', [-PEDAL_X, mc[1] + PEDIVELA, mc[2]], {
-        size: [0.1, 0.025, 0.1],
-        cornerRadius: 0.01,
-        material: 'selim',
-      }),
+      no('pedal_e', 'pedal', 'hard_surface', 'chamfer_box', [PEDAL_X, mc[1] - PEDIVELA, mc[2]], { size: [0.1, 0.025, 0.1], bevelSize: 0.007, material: 'selim' }),
+      no('pedal_d', 'pedal', 'hard_surface', 'chamfer_box', [-PEDAL_X, mc[1] + PEDIVELA, mc[2]], { size: [0.1, 0.025, 0.1], bevelSize: 0.007, material: 'selim' }),
     ]
   );
 }

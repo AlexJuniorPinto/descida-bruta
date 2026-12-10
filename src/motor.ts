@@ -17,7 +17,14 @@ export interface ModeloCompilado {
 
 const cache = new Map<string, Promise<ModeloCompilado>>();
 
-export function compilarModelo(dsl: RelationalSceneDSL, chave = dsl.meta.name): Promise<ModeloCompilado> {
+/**
+ * 'lod2' (padrao) basta para o que se ve de longe e para o que vira instancia aos montes
+ * (arvores, pedras). 'lod1' e para as pecas de destaque, vistas de perto: a bike e o
+ * piloto, que a camera nunca larga.
+ */
+export type DetalheModelo = 'lod1' | 'lod2';
+
+export function compilarModelo(dsl: RelationalSceneDSL, chave = dsl.meta.name, detalhe: DetalheModelo = 'lod2'): Promise<ModeloCompilado> {
   const existente = cache.get(chave);
   if (existente) return existente;
   const p = (async () => {
@@ -26,7 +33,7 @@ export function compilarModelo(dsl: RelationalSceneDSL, chave = dsl.meta.name): 
       throw new Error(`DSL invalida (${dsl.meta.name}): ${v.errors?.join('; ')}`);
     }
     const grafo = solveRelationalScene(v.data);
-    const res = await compileHybridScene(v.data, grafo, { sdfQuality: 'preview', lod: 'lod2' });
+    const res = await compileHybridScene(v.data, grafo, { sdfQuality: 'preview', lod: detalhe });
     res.root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { RelationalSceneDSL, RelationalNode, MaterialDefinition } from '@motor/dsl/schema';
 
 /**
@@ -47,6 +48,43 @@ export function tubo(id: string, role: string, pts: V3[], raio: number, material
     tubeRadius: raio,
     material,
     resolution: 'high',
+  });
+}
+
+const EIXO_Y = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Barra reta entre dois pontos: um cilindro do hard-surface com as pontas arredondadas,
+ * deitado na direcao a-b. Frente ao tubo SDF, que tem grade de 16 a 26 celulas e deixa o
+ * tubo fino facetado e caro, o cilindro e liso em qualquer resolucao e tem cerca de uma
+ * decima parte dos triangulos. Tubo que dobra vira duas barras.
+ */
+export function barra(
+  id: string,
+  role: string,
+  a: V3,
+  b: V3,
+  raio: number,
+  material: string,
+  /** redonda: pontas arredondadas (para ponta que aparece); senao pontas planas que entram
+   * meio raio no que a barra encontra, e dois tubos que dobram se fundem sem gomo */
+  opc: { redonda?: boolean } = {},
+  extra: Base = {}
+): RelationalNode {
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const ext = opc.redonda ? 0 : raio * 0.6;
+  const comprimento = d.length() + ext * 2;
+  d.normalize();
+  const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(EIXO_Y, d), 'XYZ');
+  const g = 180 / Math.PI;
+  return no(id, role, 'hard_surface', 'bevel_cylinder', [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], {
+    radius: raio,
+    height: comprimento,
+    bevelSize: opc.redonda ? raio * 0.34 : raio * 0.08,
+    segments: Math.max(8, Math.min(16, Math.round(raio * 520))),
+    rotationDeg: [e.x * g, e.y * g, e.z * g],
+    material,
+    ...extra,
   });
 }
 

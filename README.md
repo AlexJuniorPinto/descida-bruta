@@ -90,6 +90,30 @@ direito (sprint), ou o segundo controle.
 - Rivais com personalidade: habilidade, ousadia, agressividade e falas.
 - Som todo sintetizado (vento, cascalho, catraca, impactos, torcida e trilha de rock).
 
+## O 3D e o motor
+
+O visual sai do Motor 3D Relacional, e algumas escolhas vêm do que se aprendeu sobre ele:
+
+- **Superfície analítica onde a peça é reta.** O SDF orgânico do motor tem grade de 16 a 26
+  células na maior dimensão do nó (em `lod2` e `lod1`), então tubo fino e pneu saem
+  facetados. Quadro, garfo, guidão, pneus, aros, raios e pedais são do núcleo hard-surface
+  (cilindros, caixas chanfradas, `lathe_profile` e `radial_array`): lisos em qualquer
+  resolução e muito mais baratos que o SDF na mesma nitidez (a bike inteira tem 11 mil
+  triângulos; só os tubos em SDF de `lod1` passariam disso). O SDF fica para o que é
+  orgânico (corpo do piloto, copas, moitas).
+- **Reflexo do céu em tudo.** Tinta metalizada, aço, vidro e verniz só aparecem com mapa de
+  ambiente. `mundo/ambiente.ts` fotografa o céu de cada mundo (com o sol alinhado à luz que
+  projeta sombra) numa textura PMREM, e a bike, o arco e o telhado passam a refletir a pista
+  em que estão. O céu tem nuvens procedurais por mundo.
+- **Mata com variedade.** Três formas de árvore, duas de pinheiro, copas de contorno de nuvem
+  (lobos fundidos por união suave) e cor sorteada por instância, igual na versão de perto
+  e na de longe.
+- **Vegetação rasteira**: capim em manchas, flores, moitas, tocos e troncos caídos, de cada
+  mundo, só visuais (sem colisão) e só perto da câmera, em blocos pequenos de alcance curto.
+- **Cenário com acabamento**: cabana de toras com telhado, chaminé e varanda, arco com
+  protetor de espuma, mastros e bandeiras, torcedores de tons de pele, cabelos e bonés
+  diferentes, e o piloto com peitoral, cotoveleiras e listra no capacete.
+
 ## Organização
 
 ```
@@ -97,7 +121,8 @@ src/
   motor.ts            ponte com o motor: valida, resolve e compila a DSL; simplifica malha para LOD
   modelos/            DSL relacional de cada modelo (bike, piloto, cenário)
   mundo/pista.ts      linha central, obstáculos, atalhos, grade do terreno e consulta de altura
-  mundo/cenario.ts    terreno, faixas de terra, mata instanciada com LOD, fita, torcida, itens, céu
+  mundo/cenario.ts    terreno, faixas de terra, mata e vegetação instanciadas com LOD, fita, torcida, itens, céu
+  mundo/ambiente.ts   mapa de reflexo (PMREM) do céu de cada mundo
   jogo/piloto.ts      física arcade, manobras, combo, empinada, soco, queda
   jogo/ia.ts          rivais
   jogo/corrida.ts     largada, passo fixo de 120 Hz, itens, garrafas, chegada, fantasma, duelo
