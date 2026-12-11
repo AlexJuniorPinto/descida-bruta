@@ -26,10 +26,12 @@ export class IA {
   constructor(public p: Piloto, public nivel: number, semente: number, pista: Pista) {
     this.r = rng(semente);
     this.linha = (this.r() - 0.5) * 4;
-    // decide antes da largada quais atalhos vai pegar
+    // decide antes da largada quais atalhos vai pegar (despencos ingremes sao so para os ousados)
     this.usaAtalho = new Set();
     for (let i = 1; i < pista.caminhos.length; i++) {
-      if (this.r() < 0.25 + p.def.ousadia * 0.6) this.usaAtalho.add(i);
+      const at = pista.caminhos[i];
+      const chance = at.tipo === 'ingreme' ? Math.max(0, p.def.ousadia - 0.35) * 0.75 : 0.2 + p.def.ousadia * 0.45;
+      if (this.r() < chance) this.usaAtalho.add(i);
     }
   }
 
@@ -84,7 +86,8 @@ export class IA {
       // velocidade pela curva da propria trilha, nao pela da pista que passa longe
       let kMax = 0;
       for (let k = i0; k < Math.min(at.n - 1, i0 + 24 + v); k += 3) kMax = Math.max(kMax, Math.abs(at.curv[k]));
-      const vTrilha = Math.min(kMax > 0.002 ? Math.sqrt((ADERENCIA * p.at.aderencia * 0.7) / kMax) : 99, 19 + hab * 5);
+      const tetoTrilha = at.tipo === 'ingreme' ? 17 + hab * 5 : 19 + hab * 5;
+      const vTrilha = Math.min(kMax > 0.002 ? Math.sqrt((ADERENCIA * p.at.aderencia * 0.7) / kMax) : 99, tetoTrilha);
       return this.dirigir(dt, alvoX, alvoZ, pista, jogador, todos, vTrilha);
     } else {
       const olhar = 7 + v * 0.55;

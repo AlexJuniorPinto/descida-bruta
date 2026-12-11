@@ -73,6 +73,7 @@ export class Cenario {
   ceu: THREE.Mesh | null = null;
   particulas!: THREE.Points;
   private tempo = 0;
+  private tempoTorcida = 0;
   luzesArco: THREE.Object3D[] = [];
   lava: THREE.MeshBasicMaterial | null = null;
   /** quanto do reflexo do ceu (scene.environment) entra na luz; a luz hemisferica cobre o resto */
@@ -95,7 +96,7 @@ export class Cenario {
       // no duelo vale a camera mais perto: cada metade da tela ve o seu detalhe
       const d = Math.min(Math.hypot(b.cx - cam.x, b.cz - cam.z), cam2 ? Math.hypot(b.cx - cam2.x, b.cz - cam2.z) : Infinity);
       if (b.longe) {
-        const perto = d < 95;
+        const perto = d < 66;
         b.obj.visible = perto;
         b.longe.visible = !perto && d < longe;
       } else b.obj.visible = d < (b.alcance ?? longe);
@@ -112,16 +113,20 @@ export class Cenario {
       it.obj.rotation.y += dt * 2.2;
       it.obj.position.y = it.y + 0.9 + Math.sin(this.tempo * 3 + it.x) * 0.15;
     }
-    const m = new THREE.Matrix4();
-    const t = new THREE.Matrix4();
-    for (const tc of this.torcidas) {
-      for (let i = 0; i < tc.base.length; i++) {
-        const pulo = Math.max(0, Math.sin(this.tempo * 7 + tc.fase[i])) * 0.35;
-        t.makeTranslation(0, pulo, 0);
-        m.multiplyMatrices(t, tc.base[i]);
-        for (const im of tc.malha) im.setMatrixAt(i, m);
+    this.tempoTorcida += dt;
+    if (this.tempoTorcida >= 0.04) {
+      this.tempoTorcida = 0;
+      const m = new THREE.Matrix4();
+      const t = new THREE.Matrix4();
+      for (const tc of this.torcidas) {
+        for (let i = 0; i < tc.base.length; i++) {
+          const pulo = Math.max(0, Math.sin(this.tempo * 7 + tc.fase[i])) * 0.35;
+          t.makeTranslation(0, pulo, 0);
+          m.multiplyMatrices(t, tc.base[i]);
+          for (const im of tc.malha) im.setMatrixAt(i, m);
+        }
+        for (const im of tc.malha) im.instanceMatrix.needsUpdate = true;
       }
-      for (const im of tc.malha) im.instanceMatrix.needsUpdate = true;
     }
     // particulas do ambiente seguem a camera e caem
     const pos = this.particulas.geometry.attributes.position as THREE.BufferAttribute;
@@ -151,7 +156,7 @@ export class Cenario {
 // ---------------- construcao ----------------
 
 function texturaRuido(tons: number, contraste: number): THREE.CanvasTexture {
-  const tam = 256;
+  const tam = 192;
   const cv = document.createElement('canvas');
   cv.width = cv.height = tam;
   const ctx = cv.getContext('2d')!;
@@ -188,7 +193,7 @@ function ceu(p: PaletaMundo, mundo: Mundo): THREE.Mesh {
   // raio menor que o plano distante da camera e centro na camera (Cenario.atualizar): com a
   // pista longa e funda, a cupula parada na largada ficava para tras e o fim do mundo
   // aparecia como parede cinza
-  const geo = new THREE.SphereGeometry(1000, 32, 16);
+  const geo = new THREE.SphereGeometry(1000, 20, 12);
   const nv = NUVENS[mundo];
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -210,7 +215,7 @@ function ceu(p: PaletaMundo, mundo: Mundo): THREE.Mesh {
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float rv(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
         return mix(mix(h21(i),h21(i+vec2(1.0,0.0)),f.x), mix(h21(i+vec2(0.0,1.0)),h21(i+vec2(1.0,1.0)),f.x), f.y); }
-      float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*rv(p); p=p*2.03+vec2(1.7,9.2); a*=0.5; } return v; }
+      float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<3;i++){ v+=a*rv(p); p=p*2.03+vec2(1.7,9.2); a*=0.5; } return v; }
       void main(){
         vec3 d = normalize(vDir);
         float h = clamp(vDir.y*1.4+0.15,0.0,1.0); vec3 c = mix(baixo, alto, pow(h,0.7));
@@ -285,7 +290,13 @@ function construirTerreno(pista: Pista, cen: Cenario, matTerreno: THREE.Material
           // terra batida perto da pista, onde o povo pisa
           c.lerp(cores.terraEscura, (1 - smooth(8, 16, d)) * 0.55);
           if (pista.ladoAtalho[id]) c.copy(cores.terraEscura);
-          c.lerp(cores.rocha, smooth(0.65, 1.1, incl));
+          // descida muito ingreme fora da pista: cascalho e terra solta denunciam o corte
+          const enc = pista.encostaIngreme[id];
+          if (enc > 0.05) {
+            c.lerp(cores.terraEscura, enc * 0.45);
+            c.lerp(cores.rocha, enc * smooth(0.32, 0.72, incl) * 0.6);
+          }
+          c.lerp(cores.rocha, smooth(0.6, 1.05, incl));
           const brilho = 0.88 + ruido2(x / 3, z / 3, sem) * 0.22;
           col[k * 3] = c.r * brilho;
           col[k * 3 + 1] = c.g * brilho;
@@ -320,12 +331,12 @@ function construirTerreno(pista: Pista, cen: Cenario, matTerreno: THREE.Material
 function construirFaixa(pista: Pista, c: Caminho, cen: Cenario, mat: THREE.Material) {
   const meia = c.largura / 2;
   const borda = meia + 1.6;
-  const colunas = c.principal ? 12 : 6;
+  const colunas = c.principal ? 8 : 4;
   const ls: number[] = [-borda];
   for (let k = 0; k <= colunas; k++) ls.push(-meia + (k / colunas) * c.largura);
   ls.push(borda);
   const nc = ls.length;
-  const passoS = 0.5;
+  const passoS = 0.85;
   const linhas = Math.floor(((c.n - 1) * PASSO) / passoS) + 1;
   const pos = new Float32Array(linhas * nc * 3);
   const col = new Float32Array(linhas * nc * 3);
@@ -466,6 +477,20 @@ function fundirPorMaterial(partes: { geo: THREE.BufferGeometry; mat: THREE.Mater
   return saida;
 }
 
+/** converte materiais 100% foscos (folhas, casca, pedra, grama) para Lambert: ~2x mais leve na GPU */
+function simplificarMaterialFosco(mat: THREE.Material): THREE.Material {
+  const st = mat as THREE.MeshStandardMaterial;
+  if (!st.isMeshStandardMaterial) return mat;
+  if ((st.metalness ?? 0) > 0.1 || (st.roughness ?? 1) < 0.65 || (st.emissiveIntensity ?? 0) > 0.05) return mat;
+  const lam = new THREE.MeshLambertMaterial({
+    color: st.color.clone(),
+    name: st.name,
+    flatShading: st.flatShading,
+    side: st.side,
+  });
+  return lam;
+}
+
 async function instanciar(
   cen: Cenario,
   dsl: RelationalSceneDSL,
@@ -476,7 +501,12 @@ async function instanciar(
 ) {
   if (transformacoes.length === 0) return;
   const modelo = await compilarModelo(dsl);
-  const partes = fundirPorMaterial(achatarModelo(modelo.raiz).map((p) => ({ geo: lod?.perto ? decimar(p.geo, lod.perto) : p.geo, mat: p.mat })));
+  const partes = fundirPorMaterial(
+    achatarModelo(modelo.raiz).map((p) => ({
+      geo: lod?.perto ? decimar(p.geo, lod.perto) : p.geo,
+      mat: simplificarMaterialFosco(p.mat),
+    }))
+  );
   const cor = new THREE.Color();
   const paleta = opc.paleta
     ? Object.fromEntries(Object.entries(opc.paleta).map(([k, l]) => [k, l.map((c) => new THREE.Color(c))]))
@@ -529,7 +559,7 @@ async function instanciar(
       lista.forEach((m, i) => im.setMatrixAt(i, m));
       // com LOD, quem projeta a sombra e o fantasma simplificado logo abaixo
       im.castShadow = sombra && !geoLonge;
-      im.receiveShadow = true;
+      im.receiveShadow = false;
       im.computeBoundingSphere();
       pintar(im, lista, parte.mat.name);
       g.add(im);
@@ -662,24 +692,24 @@ async function semearCobertura(cen: Cenario, pista: Pista, mundo: Mundo) {
 
   const tufos = cob.capim.map(() => [] as THREE.Matrix4[]);
   const flores: THREE.Matrix4[] = [];
-  const passo = 2.2;
+  const passo = 3.2;
   for (let z = pista.z0 + 4; z < z1 - 4; z += passo)
     for (let x = pista.x0 + 4; x < x1 - 4; x += passo) {
       const px = x + (rc() - 0.5) * passo;
       const pz = z + (rc() - 0.5) * passo;
       const d = pista.distanciaPrincipal(px, pz);
-      if (d < meia + 1.3 || d > 46) continue;
+      if (d < meia + 1.3 || d > 38) continue;
       // manchas: o capim vem em moitas grandes com clareiras, nao em chuvisco uniforme
       const mancha = fbm2(px / 13, pz / 13, def.semente + 31, 2);
-      const dens = fator * smooth(meia + 1.3, meia + 4.5, d) * (d < 14 ? 0.95 : d < 30 ? 0.7 : 0.42) * smooth(0.3, 0.6, mancha);
+      const dens = fator * smooth(meia + 1.3, meia + 4.5, d) * (d < 14 ? 0.9 : d < 28 ? 0.62 : 0.36) * smooth(0.32, 0.62, mancha);
       if (rc() > dens) continue;
       if (emAtalho(px, pz) || !plano(px, pz)) continue;
       const y = pista.alturaGrade(px, pz);
       const rot = rc() * Math.PI * 2;
       if (cob.flores && mancha > 0.5 && rc() < 0.14) {
-        flores.push(matriz(px, y - 0.01, pz, rot, 0.8 + rc() * 0.7));
+        flores.push(matriz(px, y - 0.01, pz, rot, 0.9 + rc() * 0.7));
       } else {
-        tufos[Math.floor(rc() * tufos.length)].push(matriz(px, y - 0.02, pz, rot, 0.75 + rc() * 0.9, (rc() - 0.5) * 0.12, (rc() - 0.5) * 0.12));
+        tufos[Math.floor(rc() * tufos.length)].push(matriz(px, y - 0.02, pz, rot, 0.9 + rc() * 0.95, (rc() - 0.5) * 0.12, (rc() - 0.5) * 0.12));
       }
     }
 
@@ -687,40 +717,40 @@ async function semearCobertura(cen: Cenario, pista: Pista, mundo: Mundo) {
   const moitas = cob.moitas.flatMap(() => [[], []] as THREE.Matrix4[][]);
   const tocos: THREE.Matrix4[] = [];
   const troncos: THREE.Matrix4[] = [];
-  const passoM = 8;
+  const passoM = 10;
   for (let z = pista.z0 + 6; z < z1 - 6; z += passoM)
     for (let x = pista.x0 + 6; x < x1 - 6; x += passoM) {
       const px = x + (rc() - 0.5) * passoM;
       const pz = z + (rc() - 0.5) * passoM;
       const d = pista.distanciaPrincipal(px, pz);
-      if (d < meia + 3.5 || d > 62) continue;
+      if (d < meia + 3.5 || d > 54) continue;
       if (emAtalho(px, pz) || !plano(px, pz)) continue;
       const mancha = fbm2(px / 22, pz / 22, def.semente + 47, 2);
       const sorte = rc();
       const y = pista.alturaGrade(px, pz);
       const rot = rc() * Math.PI * 2;
-      if (sorte < 0.34 * fator * smooth(0.25, 0.6, mancha)) {
+      if (sorte < 0.3 * fator * smooth(0.25, 0.6, mancha)) {
         const tipo = Math.floor(rc() * cob.moitas.length);
-        const esc = 0.7 + rc() * 0.9;
+        const esc = 0.75 + rc() * 0.9;
         moitas[tipo * 2 + (rc() < 0.4 ? 1 : 0)].push(matriz(px, y - 0.06 * esc, pz, rot, esc));
       } else if (cob.tocos && sorte > 0.95) {
         tocos.push(matriz(px, y - 0.04, pz, rot, 0.8 + rc() * 0.6));
-      } else if (cob.tocos && sorte > 0.915) {
+      } else if (cob.tocos && sorte > 0.92) {
         troncos.push(matriz(px, y - 0.05, pz, rot, 0.8 + rc() * 0.5, 0, (rc() - 0.5) * 0.1));
       }
     }
 
   const tarefas: Promise<void>[] = [];
-  const miudo = { tam: 40, alcance: 58 };
+  const miudo = { tam: 44, alcance: 44 };
   cob.capim.forEach((cor, i) => tarefas.push(instanciar(cen, dslTufo(cor), tufos[i], false, null, { variacao: 0.34, ...miudo })));
-  if (cob.flores) tarefas.push(instanciar(cen, dslFlores(), flores, false, null, { paleta: { flor: cob.flores }, variacao: 0.2, ...miudo, alcance: 52 }));
+  if (cob.flores) tarefas.push(instanciar(cen, dslFlores(), flores, false, null, { paleta: { flor: cob.flores }, variacao: 0.2, ...miudo, alcance: 40 }));
   cob.moitas.forEach(([cor, clara], t) =>
     [0, 1].forEach((v) =>
-      tarefas.push(instanciar(cen, dslArbusto(cor, clara, v), moitas[t * 2 + v], true, { perto: 0.09, longe: 0.3 }, { variacao: 0.3, tam: 60, alcance: 85 }))
+      tarefas.push(instanciar(cen, dslArbusto(cor, clara, v), moitas[t * 2 + v], false, { perto: 0.12, longe: 0.35 }, { variacao: 0.3, tam: 60, alcance: 62 }))
     )
   );
-  tarefas.push(instanciar(cen, dslToco(), tocos, true, null, { variacao: 0.2, tam: 60, alcance: 85 }));
-  tarefas.push(instanciar(cen, dslTroncoCaido(), troncos, true, null, { variacao: 0.2, tam: 60, alcance: 85 }));
+  tarefas.push(instanciar(cen, dslToco(), tocos, false, null, { variacao: 0.2, tam: 60, alcance: 60 }));
+  tarefas.push(instanciar(cen, dslTroncoCaido(), troncos, false, null, { variacao: 0.2, tam: 60, alcance: 60 }));
   await Promise.all(tarefas);
 }
 
@@ -740,14 +770,14 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
   cen.grupo.add(hemi);
   const sol = new THREE.DirectionalLight(p.sol, p.solForca);
   sol.castShadow = true;
-  sol.shadow.mapSize.set(2048, 2048);
+  sol.shadow.mapSize.set(1024, 1024);
   const sc = sol.shadow.camera;
-  sc.left = -45;
-  sc.right = 45;
-  sc.top = 45;
-  sc.bottom = -45;
+  sc.left = -36;
+  sc.right = 36;
+  sc.top = 36;
+  sc.bottom = -36;
   sc.near = 10;
-  sc.far = 200;
+  sc.far = 160;
   sol.shadow.bias = -0.0006;
   sol.shadow.normalBias = 0.04;
   cen.grupo.add(sol);
@@ -755,12 +785,13 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
   cen.sol = sol;
 
   const texChao = texturaRuido(def.semente, 0.45);
-  const matTerreno = new THREE.MeshStandardMaterial({ vertexColors: true, map: texChao, roughness: 0.95, metalness: 0 });
+  // terreno e faixa sao 100% foscos (terra e mato): Lambert corta >50% do custo de shader na tela toda
+  const matTerreno = new THREE.MeshLambertMaterial({ vertexColors: true, map: texChao });
   construirTerreno(pista, cen, matTerreno);
 
   aoProgresso(0.25, 'Abrindo a trilha');
   const texTerra = texturaRuido(def.semente + 50, 0.6);
-  const matFaixa = new THREE.MeshStandardMaterial({ vertexColors: true, map: texTerra, roughness: 1, metalness: 0 });
+  const matFaixa = new THREE.MeshLambertMaterial({ vertexColors: true, map: texTerra });
   const matAtalho = matFaixa.clone();
   matAtalho.polygonOffset = true;
   matAtalho.polygonOffsetFactor = -2;
@@ -772,7 +803,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     const cx = pista.x0 + (pista.nx * pista.cel) / 2;
     const cz = pista.z0 + (pista.nz * pista.cel) / 2;
     const raio = Math.max(pista.nx, pista.nz) * pista.cel * 0.75 + 200;
-    const matM = new THREE.MeshStandardMaterial({ color: new THREE.Color(p.rocha).lerp(new THREE.Color(p.neblina), 0.35), roughness: 1, flatShading: true });
+    const matM = new THREE.MeshLambertMaterial({ color: new THREE.Color(p.rocha).lerp(new THREE.Color(p.neblina), 0.35), flatShading: true });
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + r() * 0.2;
       const alt = 140 + r() * 220;
@@ -822,7 +853,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const px = x + (r() - 0.5) * passo * 0.9;
       const pz = z + (r() - 0.5) * passo * 0.9;
       const d = pista.distanciaPrincipal(px, pz);
-      if (d < def.largura / 2 + 5 || d > 150) continue;
+      if (d < def.largura / 2 + 6.5 || d > 150) continue;
       // nada em cima de atalho
       const gx = Math.round((px - pista.x0) / pista.cel);
       const gz = Math.round((pz - pista.z0) / pista.cel);
@@ -836,12 +867,14 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
           }
         }
       if (!livre) continue;
-      // mata fechada junto da pista, rala no fundo (a neblina completa o resto)
-      if (d > 130) continue;
-      const densidade = def.mata * (d < 30 ? 0.55 : d < 70 ? 0.38 : 0.16) * (0.6 + fbm2(px / 60, pz / 60, def.semente + 8, 2) * 0.8);
+      // mata mais aberta perto da pista e nos corredores ingremes fora da pista; longe (>95 m) a neblina cobre
+      if (d > 95) continue;
+      const enc = pista.emEncostaIngreme(px, pz);
+      const densidade = def.mata * (d < 30 ? 0.36 : d < 70 ? 0.28 : 0.14) * (1 - enc * 0.62) * (0.6 + fbm2(px / 60, pz / 60, def.semente + 8, 2) * 0.8);
       const sorte = r();
       const y = pista.alturaGrade(px, pz);
       const rot = r() * Math.PI * 2;
+      const chancePedra = (mundo === 'canion' || mundo === 'vulcao' ? 0.085 : 0.036) * (enc > 0.2 ? 0.85 : 1);
       if (sorte < densidade) {
         const esc = 0.8 + r() * 0.7;
         let tipo: string;
@@ -855,11 +888,11 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
         else if (tipo === 'pinheiro' || tipo === 'pinheiroNeve') tipo = `${tipo}${rv() < 0.4 ? 1 : 0}`;
         addArv(tipo, matriz(px, y - 0.15, pz, rot, esc, (r() - 0.5) * 0.08, (r() - 0.5) * 0.08));
         cen.colisao.add({ x: px, z: pz, r: (tipo === 'cacto' ? 0.4 : 0.38) * esc, topo: y + 5 * esc, tipo: 'arvore' });
-      } else if (sorte < densidade + (mundo === 'canion' || mundo === 'vulcao' ? 0.12 : 0.05)) {
-        const esc = 0.5 + r() * 1.3;
+      } else if (sorte < densidade + chancePedra) {
+        const esc = 0.5 + r() * 1.2;
         const v = Math.floor(r() * 3);
         pedras[v].push(matriz(px, y - 0.3 * esc, pz, rot, esc));
-        cen.colisao.add({ x: px, z: pz, r: 1.25 * esc, topo: y + 1.4 * esc, tipo: 'pedra' });
+        cen.colisao.add({ x: px, z: pz, r: 1.2 * esc, topo: y + 1.35 * esc, tipo: 'pedra' });
       }
     }
   // pedrinhas soltas nos jardins de pedra (so visual, a fisica ja tem o relevo)
@@ -887,7 +920,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     cacto: dslCacto,
     seca: dslArvoreSeca,
   };
-  const lodCopa = { perto: 0.27, longe: 0.6 };
+  const lodCopa = { perto: 0.34, longe: 0.72 };
   const lodArv: Record<string, { perto?: number; longe: number }> = {
     mata0: lodCopa, mata1: lodCopa, mata2: lodCopa,
     pinheiro0: lodCopa, pinheiro1: lodCopa, pinheiroNeve0: lodCopa, pinheiroNeve1: lodCopa,
@@ -974,7 +1007,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
         const px = x + (r() - 0.5) * 4;
         const pz = z + (r() - 0.5) * 4;
         const d = pista.distanciaPrincipal(px, pz);
-        if (d > 120 || r() > (d < 35 ? 0.8 : d < 70 ? 0.55 : 0.3)) continue;
+        if (d > 120 || pista.emEncostaIngreme(px, pz) > 0.25 || r() > (d < 35 ? 0.62 : d < 70 ? 0.45 : 0.26)) continue;
         const vi = Math.floor(r() * variantes.length);
         const v = variantes[vi];
         const raio = Math.max(v.larg, v.prof) / 2;
@@ -1015,7 +1048,10 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
     const pertoDeAtalho = (x: number, z: number) => {
       for (let ci = 1; ci < pista.caminhos.length; ci++) {
         const c = pista.caminhos[ci];
-        for (let k = 0; k < c.n; k += 3) if ((c.x[k] - x) ** 2 + (c.z[k] - z) ** 2 < 14 * 14) return true;
+        for (let k = 0; k < c.n; k += 3) if ((c.x[k] - x) ** 2 + (c.z[k] - z) ** 2 < 22 * 22) return true;
+      }
+      for (const enc of pista.encostas) {
+        if ((enc.ax - x) ** 2 + (enc.az - z) ** 2 < 24 * 24 || (enc.bx - x) ** 2 + (enc.bz - z) ** 2 < 24 * 24) return true;
       }
       return false;
     };
@@ -1025,7 +1061,11 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       for (let s = 30; s < pista.sChegada + 60; s += 5) {
         const pt = pista.pontoEm(s, lado * meia);
         const ob = pista.obstaculoEm(s);
-        if (pertoDeAtalho(pt.x, pt.z)) {
+        // fita apenas na largada, chegada e lado de fora das curvas fechadas: deixa o resto
+        // da pista aberto para sair pelo mato e pegar descidas fora da pista com liberdade
+        const foraDeCurva = Math.abs(pt.curv) > 0.016 && lado === (pt.curv > 0 ? 1 : -1);
+        const trechoMarcado = s < 75 || s > pista.sChegada - 85 || foraDeCurva;
+        if (!trechoMarcado || pertoDeAtalho(pt.x, pt.z)) {
           ant = null;
           continue;
         }
@@ -1106,13 +1146,13 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const pt = pista.pontoEm(sp, lado * (def.largura / 2 + 2));
       // a seta aponta para dentro da curva
       const yPl = pista.alturaGrade(pt.x, pt.z);
-      const livrePl = !pertoDeTrilha(pista, pt.x, pt.z, 9);
+      const livrePl = !pertoDeTrilha(pista, pt.x, pt.z, 12);
       if (livrePl) placas.push(matriz(pt.x, yPl, pt.z, pt.rumo + Math.PI + (k > 0 ? Math.PI : 0), 1.2));
       // a chapa da placa fica na altura da cabeca: o circulo cobre o poste e metade dela
       if (livrePl) cen.colisao.add({ x: pt.x, z: pt.z, r: 0.45, topo: yPl + 2.5, tipo: 'placa' });
-      for (let f = 0; f < 4; f++) {
-        const pf = pista.pontoEm(i * PASSO + f * 3, lado * (def.largura / 2 + 1.9));
-        if (pertoDeTrilha(pista, pf.x, pf.z, 8)) continue;
+      for (let f = 0; f < 3; f++) {
+        const pf = pista.pontoEm(i * PASSO + f * 3.5, lado * (def.largura / 2 + 1.9));
+        if (pertoDeTrilha(pista, pf.x, pf.z, 12)) continue;
         const yf = pista.alturaGrade(pf.x, pf.z);
         fardos.push(matriz(pf.x, yf, pf.z, pf.rumo + Math.PI / 2, 1));
         cen.colisao.add({ x: pf.x, z: pf.z, r: 0.8, topo: yf + 0.9, tipo: 'fardo' });
@@ -1127,8 +1167,9 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       // longe da boca e afastada da fita: quem ja vai virando para a trilha passa por dentro
       const pt = pista.pontoEm(at.sEntra - 28, lado * (def.largura / 2 + 3.2));
       const y = pista.alturaGrade(pt.x, pt.z);
-      const nome = at.tipo === 'saltos' ? 'SALTOS' : at.tipo === 'pedras' ? 'PEDREIRA' : 'TRILHA';
-      const pl = placaTexto(lado > 0 ? `${nome} ▶` : `◀ ${nome}`, 2.6, 0.8, '#FFC21A', '#121316');
+      const ingreme = at.tipo === 'ingreme';
+      const nome = ingreme ? 'ABISMO' : at.tipo === 'saltos' ? 'SALTOS' : at.tipo === 'pedras' ? 'PEDREIRA' : 'TRILHA';
+      const pl = placaTexto(lado > 0 ? `${nome} ▶` : `◀ ${nome}`, 2.6, 0.8, ingreme ? '#E63A1F' : '#FFC21A', ingreme ? '#FFFFFF' : '#121316');
       // o texto vai a frente da placa e cobre a seta do modelo, que aponta sempre para a
       // direita; colado nela, a seta aparecia por cima do nome
       const rot = pt.rumo + Math.PI;
@@ -1180,7 +1221,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const im = new THREE.InstancedMesh(geo, matLonge(), porCor[ci].length);
       porCor[ci].forEach((m, i) => im.setMatrixAt(i, m));
       im.frustumCulled = false;
-      im.castShadow = true;
+      im.castShadow = false;
       cen.grupo.add(im);
       cen.torcidas.push({ malha: [im], base: porCor[ci], fase: fases[ci] });
     }
@@ -1209,10 +1250,11 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
       const pt = pista.pontoEm(s, l);
       colocar(tipo, pt.x, pt.y, pt.z);
     }
-    // atalho paga em adrenalina
+    // atalho paga em adrenalina (os despencos mais ingremes pagam um extra)
     for (let ci = 1; ci < pista.caminhos.length; ci++) {
       const c = pista.caminhos[ci];
-      for (const f of [0.3, 0.7]) {
+      const pontos = c.tipo === 'ingreme' ? [0.25, 0.55, 0.8] : [0.3, 0.7];
+      for (const f of pontos) {
         const k = Math.floor(c.n * f);
         colocar('adrenalina', c.x[k], c.y[k], c.z[k]);
       }
@@ -1221,7 +1263,7 @@ export async function construirCenario(pista: Pista, aoProgresso: (f: number, tx
 
   // ---- particulas do clima ----
   {
-    const n = mundo === 'neve' ? 900 : 350;
+    const n = mundo === 'neve' ? 450 : 200;
     const pos = new Float32Array(n * 3);
     const pt = pista.pontoEm(0);
     for (let i = 0; i < n; i++) {

@@ -27,12 +27,10 @@ import { formatarNumero, formatarTempo, rng } from './util';
 type Estado = 'boot' | 'titulo' | 'menu' | 'carregando' | 'corrida' | 'pausa' | 'resultado';
 
 const ORD = (n: number) => `${n}º`;
-/** celular: tela de densidade 3 desenhada a 1,25 ja fica nitida e custa metade */
-const LIMITE_DPR = ehToque ? 1.25 : 1.5;
-/** A bike e quase toda analitica (hard-surface), entao 'lod1' e barato em qualquer aparelho e
- * deixa os cilindros lisos. O piloto e de SDF, onde o 'lod1' multiplica os triangulos por seis
- * pilotos: fica com 'lod2', e o casco, que carrega o desenho dele, pede grade 'high' */
-const DETALHE_BIKE: DetalheModelo = 'lod1';
+/** limita densidade de pixels para manter 60 fps constantes sem perda visivel de nitidez */
+const LIMITE_DPR = ehToque ? 1.0 : 1.25;
+/** lod2 nos dois mantem os segmentos explicitos de rodas/tubos/capacete e corta ~45% dos triangulos de chanfro */
+const DETALHE_BIKE: DetalheModelo = 'lod2';
 const DETALHE_PILOTO: DetalheModelo = 'lod2';
 /** texto de controle: teclado no computador, gesto no celular */
 const T = (teclado: string, toque: string) => (ehToque ? toque : teclado);
@@ -75,7 +73,7 @@ class Jogo {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * this.save.opcoes.resolucao);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = this.save.opcoes.sombras;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -221,8 +219,11 @@ class Jogo {
     else {
       this.renderer.setScissorTest(false);
       this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-      this.camera.cam.aspect = window.innerWidth / window.innerHeight;
-      this.camera.cam.updateProjectionMatrix();
+      const asp = window.innerWidth / window.innerHeight;
+      if (Math.abs(this.camera.cam.aspect - asp) > 1e-4) {
+        this.camera.cam.aspect = asp;
+        this.camera.cam.updateProjectionMatrix();
+      }
       this.renderer.render(this.cena, this.camera.cam);
     }
     if (this.toque) {
@@ -269,16 +270,16 @@ class Jogo {
     this.mundo.cenario.atualizar(dt, cam.position, alvo);
   }
 
-  /** maquina fraca: abaixo de 35 quadros por segundo, baixa a resolucao e depois a sombra */
+  /** maquina fraca: abaixo de 42 quadros por segundo, baixa a resolucao e depois a sombra */
   private ajustarQualidade(dtReal: number) {
     const f = this.medidaFps;
     f.tempo += dtReal;
     f.quadros++;
-    if (f.tempo < 4) return;
+    if (f.tempo < 3) return;
     const fps = f.quadros / f.tempo;
     f.tempo = 0;
     f.quadros = 0;
-    if (fps >= 35 || f.ajustes >= 3) return;
+    if (fps >= 42 || f.ajustes >= 3) return;
     const o = this.save.opcoes;
     f.ajustes++;
     if (o.resolucao > 0.75) o.resolucao = 0.75;

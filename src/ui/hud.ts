@@ -37,6 +37,7 @@ export class Hud {
   private mapaEscala = { x0: 0, z0: 0, k: 1, ox: 0, oz: 0 };
   private ultimaLista = '';
   private tempoAjuda = 0;
+  private linhasAtivas = false;
 
   constructor() {
     this.raiz.id = 'hud';
@@ -55,8 +56,8 @@ export class Hud {
     barra('folego', 'Fôlego', this.bFolego);
     this.barraAdr = barra('adrenalina', 'Adrenalina', this.bAdr);
     vel.append(barras, this.garrafas);
-    this.mapa.width = 420;
-    this.mapa.height = 420;
+    this.mapa.width = 240;
+    this.mapa.height = 240;
     this.combo.innerHTML = '<div class="mult"></div><div class="pts"></div><div class="janela"><div></div></div><div class="nomes"></div>';
     this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda, this.desafios, this.equilibrio);
     window.addEventListener('resize', () => this.redimensionar());
@@ -69,8 +70,9 @@ export class Hud {
   }
 
   prepararMapa(p: Pista) {
+    const tam = 240;
     const c = document.createElement('canvas');
-    c.width = c.height = 420;
+    c.width = c.height = tam;
     const ctx = c.getContext('2d')!;
     let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
     const pr = p.caminhos[0];
@@ -80,9 +82,9 @@ export class Hud {
       minz = Math.min(minz, pr.z[i]);
       maxz = Math.max(maxz, pr.z[i]);
     }
-    const k = 370 / Math.max(maxx - minx, maxz - minz);
-    const ox = (420 - (maxx - minx) * k) / 2;
-    const oz = (420 - (maxz - minz) * k) / 2;
+    const k = (tam - 28) / Math.max(maxx - minx, maxz - minz);
+    const ox = (tam - (maxx - minx) * k) / 2;
+    const oz = (tam - (maxz - minz) * k) / 2;
     this.mapaEscala = { x0: minx, z0: minz, k, ox, oz };
     const desenhar = (ci: number, larg: number, cor: string) => {
       const cm = p.caminhos[ci];
@@ -97,14 +99,31 @@ export class Hud {
       ctx.lineCap = ctx.lineJoin = 'round';
       ctx.stroke();
     };
-    desenhar(0, 14, 'rgba(0,0,0,0.5)');
-    for (let i = 1; i < p.caminhos.length; i++) desenhar(i, 5, 'rgba(255,194,26,0.75)');
-    desenhar(0, 7, 'rgba(244,244,242,0.9)');
+    desenhar(0, 8, 'rgba(0,0,0,0.5)');
+    // encostas ingremes fora da pista: traco sutil em laranja para mostrar onde ha corte livre
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(255,110,55,0.42)';
+    for (const enc of p.encostas) {
+      const [ax, ay] = this.paraMapa(enc.ax, enc.az);
+      const [bx, by] = this.paraMapa(enc.bx, enc.bz);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (let i = 1; i < p.caminhos.length; i++) {
+      const ingreme = p.caminhos[i].tipo === 'ingreme';
+      desenhar(i, ingreme ? 3.5 : 3, ingreme ? 'rgba(255,82,42,0.92)' : 'rgba(255,194,26,0.78)');
+    }
+    desenhar(0, 4.5, 'rgba(244,244,242,0.9)');
     // chegada
     const ch = p.pontoEm(p.sChegada);
     const [cx, cy] = this.paraMapa(ch.x, ch.z);
     ctx.fillStyle = '#3dff8a';
-    ctx.fillRect(cx - 9, cy - 9, 18, 18);
+    ctx.fillRect(cx - 5, cy - 5, 10, 10);
     this.mapaFundo = c;
   }
 
@@ -161,41 +180,44 @@ export class Hud {
 
     // mapa
     const ctx = this.mapa.getContext('2d')!;
-    ctx.clearRect(0, 0, 420, 420);
+    ctx.clearRect(0, 0, 240, 240);
     if (this.mapaFundo) ctx.drawImage(this.mapaFundo, 0, 0);
     for (const p of [...c.pilotos].reverse()) {
       const [x, y] = this.paraMapa(p.pos.x, p.pos.z);
       ctx.beginPath();
-      ctx.arc(x, y, p.ehJogador ? 11 : 8, 0, Math.PI * 2);
+      ctx.arc(x, y, p.ehJogador ? 6.5 : 4.8, 0, Math.PI * 2);
       ctx.fillStyle = p.ehJogador ? '#ff3b1f' : p.def.camisa;
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2;
       ctx.strokeStyle = p.ehJogador ? '#fff' : 'rgba(0,0,0,0.7)';
       ctx.stroke();
     }
 
-    // linhas de velocidade
-    const lc = this.linhas.getContext('2d')!;
-    lc.clearRect(0, 0, this.linhas.width, this.linhas.height);
+    // linhas de velocidade (so toca o canvas full-screen quando realmente ha linhas)
     const kmh = j.velocidadeKmh;
     const forca = Math.max(0, (kmh - 78) / 28) + (j.turbo > 0 ? 0.9 : 0);
-    if (forca > 0) {
-      const w = this.linhas.width;
-      const h = this.linhas.height;
-      const n = Math.floor(10 + forca * 26);
-      lc.strokeStyle = j.turbo > 0 ? 'rgba(255,190,90,0.5)' : 'rgba(255,255,255,0.35)';
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const r0 = Math.max(w, h) * (0.32 + Math.random() * 0.2);
-        const r1 = r0 + 40 + Math.random() * 120 * forca;
-        lc.lineWidth = 1 + Math.random() * 2.5;
-        lc.globalAlpha = Math.min(1, forca);
-        lc.beginPath();
-        lc.moveTo(w / 2 + Math.cos(a) * r0, h * 0.45 + Math.sin(a) * r0 * 0.6);
-        lc.lineTo(w / 2 + Math.cos(a) * r1, h * 0.45 + Math.sin(a) * r1 * 0.6);
-        lc.stroke();
+    if (forca > 0 || this.linhasAtivas) {
+      const lc = this.linhas.getContext('2d')!;
+      lc.clearRect(0, 0, this.linhas.width, this.linhas.height);
+      this.linhasAtivas = forca > 0;
+      if (forca > 0) {
+        const w = this.linhas.width;
+        const h = this.linhas.height;
+        const n = Math.floor(8 + forca * 18);
+        lc.strokeStyle = j.turbo > 0 ? 'rgba(255,190,90,0.5)' : 'rgba(255,255,255,0.35)';
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const r0 = Math.max(w, h) * (0.32 + Math.random() * 0.2);
+          const r1 = r0 + 40 + Math.random() * 120 * forca;
+          lc.lineWidth = 1 + Math.random() * 2.5;
+          lc.globalAlpha = Math.min(1, forca);
+          lc.beginPath();
+          lc.moveTo(w / 2 + Math.cos(a) * r0, h * 0.45 + Math.sin(a) * r0 * 0.6);
+          lc.lineTo(w / 2 + Math.cos(a) * r1, h * 0.45 + Math.sin(a) * r1 * 0.6);
+          lc.stroke();
+        }
+        lc.globalAlpha = 1;
       }
-      lc.globalAlpha = 1;
     }
     this.turbo.style.opacity = j.turbo > 0 ? '1' : '0';
     this.equilibrio.style.display = j.empinando ? '' : 'none';

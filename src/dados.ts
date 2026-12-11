@@ -74,11 +74,11 @@ export interface DefPista {
 }
 
 export const PISTAS: DefPista[] = [
-  { id: 'tucano', nome: 'Trilha do Tucano', subtitulo: 'Mata fechada, curvas de berma e lombadas', mundo: 'mata', semente: 11, comprimento: 1750, largura: 13, inclinacao: 0.22, sinuosidade: 0.55, saltos: 9, atalhos: 3, mata: 0.85, dificuldade: 1 },
-  { id: 'garganta', nome: 'Garganta Vermelha', subtitulo: 'Cânion seco, saltos longos e valas', mundo: 'canion', semente: 27, comprimento: 2000, largura: 14, inclinacao: 0.24, sinuosidade: 0.45, saltos: 12, atalhos: 4, mata: 0.35, dificuldade: 2 },
-  { id: 'pico', nome: 'Pico Gelado', subtitulo: 'Neve batida, pouca aderência, muito pinheiro', mundo: 'neve', semente: 43, comprimento: 2150, largura: 12, inclinacao: 0.25, sinuosidade: 0.7, saltos: 11, atalhos: 4, mata: 0.75, dificuldade: 3 },
-  { id: 'cidade', nome: 'Morro da Cidade Alta', subtitulo: 'Descida urbana entre casas, escadas e torcida na janela', mundo: 'cidade', semente: 58, comprimento: 1950, largura: 11, inclinacao: 0.27, sinuosidade: 0.75, saltos: 13, atalhos: 4, mata: 0.15, dificuldade: 3 },
-  { id: 'cratera', nome: 'Cratera Negra', subtitulo: 'Rocha vulcânica, lava e o drop do fim do mundo', mundo: 'vulcao', semente: 71, comprimento: 2400, largura: 12, inclinacao: 0.28, sinuosidade: 0.65, saltos: 15, atalhos: 5, mata: 0.3, dificuldade: 4 },
+  { id: 'tucano', nome: 'Trilha do Tucano', subtitulo: 'Mata fechada, atalhos íngremes e descidas fora da pista', mundo: 'mata', semente: 11, comprimento: 1750, largura: 13, inclinacao: 0.22, sinuosidade: 0.55, saltos: 6, atalhos: 6, mata: 0.72, dificuldade: 1 },
+  { id: 'garganta', nome: 'Garganta Vermelha', subtitulo: 'Cânion seco, saltos longos e despencos fora da pista', mundo: 'canion', semente: 27, comprimento: 2000, largura: 14, inclinacao: 0.24, sinuosidade: 0.48, saltos: 8, atalhos: 7, mata: 0.3, dificuldade: 2 },
+  { id: 'pico', nome: 'Pico Gelado', subtitulo: 'Neve batida, pouca aderência e cortes íngremes entre pinheiros', mundo: 'neve', semente: 43, comprimento: 2150, largura: 12, inclinacao: 0.25, sinuosidade: 0.7, saltos: 8, atalhos: 7, mata: 0.62, dificuldade: 3 },
+  { id: 'cidade', nome: 'Morro da Cidade Alta', subtitulo: 'Descida urbana entre casas, becos íngremes e torcida na janela', mundo: 'cidade', semente: 58, comprimento: 1950, largura: 11, inclinacao: 0.27, sinuosidade: 0.75, saltos: 9, atalhos: 7, mata: 0.12, dificuldade: 3 },
+  { id: 'cratera', nome: 'Cratera Negra', subtitulo: 'Rocha vulcânica, lava e despencos radicais no abismo', mundo: 'vulcao', semente: 71, comprimento: 2400, largura: 12, inclinacao: 0.28, sinuosidade: 0.65, saltos: 10, atalhos: 8, mata: 0.25, dificuldade: 4 },
 ];
 
 export interface DefBike {

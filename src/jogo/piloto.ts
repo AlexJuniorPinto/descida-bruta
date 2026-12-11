@@ -173,11 +173,16 @@ export class Piloto {
 
   // visual
   rodaAng = 0;
-  pedalAng = 0;
+  pedalAng = Math.PI / 2; // comeca com pedais nivelados (3 e 9 horas)
   inclinacaoVis = 0;
   virarSuave = 0;
   compressao = 0;
+  /** angulo visual de deriva da traseira quando derrapa ou sai de lado no limite de aderencia */
+  deriva = 0;
+  private freandoVis = 0;
   private pularCarga = 0;
+  /** ultimo comando aplicado na fisica, usado para atualizar o visual 1x por quadro */
+  ultimoComando: Comandos = comandosVazios();
   /** quem chega na rampa segurando W ou A/D nao pode sair girando sem querer: o
    * comando so vale no ar depois de soltar e apertar de novo */
   private travaGiro = false;
@@ -248,10 +253,8 @@ export class Piloto {
       this.passoCaido(dt, m);
       return;
     }
-    if (this.estado === 'grade') {
-      this.atualizarVisual(dt, c);
-      return;
-    }
+    this.ultimoComando = c;
+    if (this.estado === 'grade') return;
 
     // ---- soco ----
     if (this.socoFase >= 0) {
@@ -345,7 +348,6 @@ export class Piloto {
       }
     } else this.parado = 0;
     this.folego = clamp(this.folego + (c.sprint && c.pedalar && this.noChao && this.v > 2 ? -28 : 14) * dt, 0, 100);
-    this.atualizarVisual(dt, c);
   }
 
   private passoChao(dt: number, c: Comandos, m: Mundo) {
@@ -365,8 +367,17 @@ export class Piloto {
     const sinA = Math.sin(this.arfagem);
     this.q = pista.consultar(this.pos.x, this.pos.z, this.dica);
     const fora = this.q.caminho < 0;
+    const emIngreme = this.q.caminho > 0 && pista.caminhos[this.q.caminho]?.tipo === 'ingreme';
+    const enc = fora ? pista.emEncostaIngreme(this.pos.x, this.pos.z) : 0;
+    const decliveDesc = Math.max(0, -sinA);
     const aspereza = this.q.aspereza;
-    const grip = (fora ? 0.86 : 1) * at.aderencia * (this.q.caminho >= 0 ? 1 : 1) * (pista.def.mundo === 'neve' && !fora ? 0.86 : 1);
+    // fora da pista e nos despencos muito ingremes a bike solta mais a traseira: e o risco
+    const fatorFora = fora
+      ? clamp(0.8 - Math.max(0, decliveDesc - 0.24) * 0.52 - enc * 0.08, 0.46, 0.8)
+      : emIngreme
+        ? clamp(0.9 - Math.max(0, decliveDesc - 0.3) * 0.42, 0.62, 0.9)
+        : 1;
+    const grip = fatorFora * at.aderencia * (pista.def.mundo === 'neve' && !fora ? 0.86 : 1);
 
     // ---- empinada: segura L no chao; W abaixa a frente, S levanta ----
     const querEmpinar = c.botoes[2] && this.estado === 'correndo';
@@ -389,7 +400,9 @@ export class Piloto {
     }
 
     // ---- forcas ----
-    let a = -G * sinA * (sinA < 0 ? DESCIDA : 1);
+    // descida muito ingreme (atalho abismo ou encosta fora da pista) embala forte e da vantagem real
+    const boostIngreme = sinA < -0.3 ? 1 + clamp((-sinA - 0.3) * 0.55, 0, 0.24) : 1;
+    let a = -G * sinA * (sinA < 0 ? DESCIDA * boostIngreme : 1);
     const correndo = this.estado === 'correndo';
     if (correndo && c.pedalar && !this.empinando) {
       const forte = c.sprint && this.folego > 1;
@@ -398,26 +411,48 @@ export class Piloto {
     }
     if (this.turbo > 0) a += 13 * clamp(1 - this.v / 38, 0, 1);
     // arrasto baixo: no trecho ingreme a bike passa dos 100 km/h e e o freio que decide a
-    // curva. O mato fora da pista segura, mas da para descer por ele
+    // curva. O mato fora da pista segura no plano, mas nas descidas ingremes a gravidade vence
     const arrasto = (0.0039 / at.velocidade) * this.elastico;
     a -= arrasto * this.v * Math.abs(this.v);
-    a -= (0.15 + aspereza * 1.05) * Math.sign(this.v);
-    // freio mais forte quanto mais rapido: a 100 km/h, 8 m/s2 nao parava antes do grampo
-    const freio = 8 + clamp((Math.abs(this.v) - 15) * 0.18, 0, 4);
-    if ((c.frear && !this.empinando) || this.estado === 'chegou') a -= (this.estado === 'chegou' ? 5 : freio) * Math.sign(this.v);
+    a -= (0.15 + aspereza * (0.72 - enc * 0.18)) * Math.sign(this.v);
+    // freio mais forte quanto mais rapido, mas perde eficiencia em terreno solto muito ingreme
+    const freioTerreno = fora
+      ? clamp(0.86 - Math.max(0, decliveDesc - 0.25) * 0.45, 0.58, 0.86)
+      : emIngreme
+        ? clamp(0.92 - Math.max(0, decliveDesc - 0.3) * 0.3, 0.72, 0.92)
+        : 1;
+    const freio = (8 + clamp((Math.abs(this.v) - 15) * 0.18, 0, 4)) * freioTerreno;
+    const freandoAgora = (c.frear && !this.empinando) || this.estado === 'chegou';
+    if (freandoAgora) {
+      a -= (this.estado === 'chegou' ? 5 : freio) * Math.sign(this.v);
+      // transferencia de peso na freada comprime a suspensao dianteira
+      if (Math.abs(this.v) > 5) this.compressao = Math.max(this.compressao, clamp(Math.abs(this.v) * 0.012, 0.08, 0.34));
+    }
+    this.freandoVis = aproxima(this.freandoVis, freandoAgora && Math.abs(this.v) > 3 ? 1 : 0, 12, dt);
     this.v += a * dt;
     if (this.v < 0) this.v = Math.max(this.v, -1.5);
     if (!correndo && this.estado !== 'chegou') this.v = 0;
 
     // ---- direcao ----
-    this.virarSuave = aproxima(this.virarSuave, c.virar + (this.cambaleio > 0 ? Math.sin(this.cambaleio * 30) * 0.6 : 0), 9, dt);
+    // terreno irregular em alta velocidade nas descidas muito ingremes exige correcao no guidao
+    let tremor = 0;
+    if ((fora || emIngreme) && Math.abs(this.v) > 16 && decliveDesc > 0.28) {
+      const intenso = clamp((Math.abs(this.v) - 16) / 18, 0, 1) * clamp((decliveDesc - 0.28) / 0.35, 0, 1);
+      const absorcao = clamp(1.15 - (at.suspensao - 0.42) * 1.1, 0.45, 1.15);
+      tremor = Math.sin(this.pos.x * 1.9 + this.pos.z * 2.3) * 0.36 * intenso * absorcao * (fora ? 1 : 0.6);
+      if (Math.random() < intenso * 0.22) this.compressao = Math.max(this.compressao, 0.22 * intenso * absorcao);
+    }
+    const alvoVirar = c.virar + tremor + (this.cambaleio > 0 ? Math.sin(this.cambaleio * 30) * 0.6 : 0);
+    // resposta mais viva ao virar e ainda mais rapida ao centralizar o guidao
+    const kVirar = Math.abs(c.virar) < 0.08 ? 16 : 13;
+    this.virarSuave = aproxima(this.virarSuave, alvoVirar, kVirar, dt);
     const vAbs = Math.abs(this.v);
-    const taxa = 2.6 / (1 + vAbs / 11);
-    let w = -this.virarSuave * taxa * clamp(vAbs / 2.5, 0, 1);
-    const derrapa = c.frear && !this.empinando && Math.abs(c.virar) > 0.4 && vAbs > 6;
+    const taxa = 2.75 / (1 + vAbs / 13.5);
+    let w = -this.virarSuave * taxa * clamp(vAbs / 2.2, 0, 1);
+    const derrapa = c.frear && !this.empinando && Math.abs(c.virar) > 0.35 && vAbs > 6;
     if (derrapa) {
       w *= 1.65;
-      this.v -= 2.2 * dt * Math.sign(this.v);
+      this.v -= 2.0 * dt * Math.sign(this.v);
       if (Math.random() < 0.6) {
         m.poeira(this.pos.x - f.x * 0.6, this.pos.y + 0.1, this.pos.z - f.z * 0.6, -f.x * 2 + r.x * this.virarSuave * 3, 1.5, -f.z * 2 + r.z * this.virarSuave * 3, 2, 'poeira');
       }
@@ -425,13 +460,18 @@ export class Piloto {
     // limite de aderencia: passou, a bike sai de traseira e perde velocidade. Berma
     // inclinada para dentro da curva segura a bike como parede: e onde se carrega embalo
     const berma = clamp(-Math.sign(this.virarSuave) * this.rolagemChao, 0, 0.55);
-    const limite = ADERENCIA * grip * (derrapa ? 1.3 : 1) + G * Math.sin(berma) * 1.2;
+    const limite = ADERENCIA * grip * (derrapa ? 1.3 : 1) + G * Math.sin(berma) * 1.25;
     const lat = vAbs * Math.abs(w);
+    let excessoLat = 0;
     if (lat > limite) {
+      excessoLat = clamp((lat - limite) / 14, 0, 1);
       w *= limite / lat;
-      this.v -= (lat - limite) * 0.08 * dt * Math.sign(this.v);
-      if (Math.random() < 0.4) m.poeira(this.pos.x, this.pos.y + 0.1, this.pos.z, r.x * 2, 1, r.z * 2, 1, 'poeira');
+      this.v -= (lat - limite) * 0.075 * dt * Math.sign(this.v);
+      if (Math.random() < 0.45) m.poeira(this.pos.x, this.pos.y + 0.1, this.pos.z, r.x * 2, 1, r.z * 2, 1, fora ? 'terra' : 'poeira');
     }
+    // angulo visual de deriva da traseira (sai de lado na derrapagem ou no limite de grip)
+    const alvoDeriva = (derrapa ? 0.24 : 0) * -Math.sign(this.virarSuave) + excessoLat * 0.22 * -Math.sign(this.virarSuave);
+    this.deriva = aproxima(this.deriva, alvoDeriva, 8, dt);
     this.rumo += w * dt;
 
     // ---- pulo (bunny hop): segura para carregar, solta para pular ----
@@ -513,9 +553,9 @@ export class Piloto {
       this.janelaCombo -= dt;
       if (this.janelaCombo <= 0) this.fecharCombo(m);
     }
-    // poeira da roda de tras
-    if (vAbs > 9 && Math.random() < (fora ? 0.5 : 0.25)) {
-      m.poeira(this.pos.x - f.x * 0.7, this.pos.y + 0.05, this.pos.z - f.z * 0.7, -f.x * 1.5, 0.8, -f.z * 1.5, 1, fora ? 'terra' : 'poeira');
+    // poeira da roda de tras (mais terra voando nos despencos fora da pista)
+    if (vAbs > 9 && Math.random() < (fora || emIngreme ? (decliveDesc > 0.32 ? 0.78 : 0.5) : 0.25)) {
+      m.poeira(this.pos.x - f.x * 0.7, this.pos.y + 0.05, this.pos.z - f.z * 0.7, -f.x * 1.5, 0.8 + decliveDesc, -f.z * 1.5, decliveDesc > 0.35 && (fora || emIngreme) ? 2 : 1, fora || emIngreme ? 'terra' : 'poeira');
     }
     if (this.turbo > 0) {
       m.poeira(this.pos.x - f.x * 0.9, this.pos.y + 0.6, this.pos.z - f.z * 0.9, -f.x * 3, 0.5, -f.z * 3, 2, 'turbo');
@@ -575,11 +615,10 @@ export class Piloto {
     // controle no ar: um pouco de direcao, muito giro
     const vh = Math.hypot(this.vel.x, this.vel.z);
     this.rumo -= c.virar * 0.35 * dt;
-    // ima da pista: rapido, o salto lancava para fora da curva que vem depois e o voo
-    // acabava na arvore. A trajetoria vira devagar para a linha da pista adiante, como
-    // o corpo de quem joga a bike no ar. No atalho nao: a trilha estreita e a escolha
+    // ima da pista: so atua quando decolou da pista principal sem virar para fora, deixando
+    // o jogador livre para se jogar no mato ou em descidas fora da pista
     const q0 = this.q;
-    if (q0.caminho === 0 || (q0.caminho < 0 && q0.dist < pista.def.largura * 1.6)) {
+    if (q0.caminho === 0 && Math.abs(c.virar) < 0.25) {
       const meia = pista.def.largura * 0.3;
       const alvo = pista.pontoEm(this.s + clamp(vh * 0.7, 8, 26), clamp(q0.l, -meia, meia));
       const quer = Math.atan2(alvo.x - this.pos.x, alvo.z - this.pos.z);
@@ -903,12 +942,23 @@ export class Piloto {
     const vis = this.visual;
     const vel = this.noChao ? this.v : Math.hypot(this.vel.x, this.vel.z);
     this.rodaAng += (vel / 0.37) * dt;
-    const pedala = c.pedalar && (this.estado === 'correndo') && this.noChao;
-    if (pedala) this.pedalAng += dt * (c.sprint && this.folego > 1 ? 13 : 8);
-    else if (!this.noChao) this.pedalAng = aproxima(this.pedalAng, Math.round(this.pedalAng / Math.PI) * Math.PI + Math.PI / 2, 6, dt);
-    const alvoIncl = this.noChao ? clamp(this.virarSuave * clamp(vel / 10, 0, 1) * 0.6, -0.65, 0.65) : 0;
-    this.inclinacaoVis = aproxima(this.inclinacaoVis, alvoIncl, 8, dt);
-    if (this.noChao) this.compressao = aproxima(this.compressao, 0, 5, dt);
+    const pedala = c.pedalar && this.estado === 'correndo' && this.noChao;
+    if (pedala) {
+      this.pedalAng += dt * (c.sprint && this.folego > 1 ? 13.5 : 8.5);
+    } else {
+      // fora da pedalada (descendo em postura de ataque ou no ar): nivela os pedais em 3 e 9 horas,
+      // baixando levemente o pedal de fora nas curvas fechadas como no downhill de verdade
+      const base = Math.round((this.pedalAng - Math.PI / 2) / Math.PI) * Math.PI + Math.PI / 2;
+      const pesoCurva = this.noChao ? clamp(this.inclinacaoVis * 0.45, -0.28, 0.28) : 0;
+      this.pedalAng = aproxima(this.pedalAng, base + pesoCurva, 8, dt);
+    }
+    const alvoIncl = this.noChao ? clamp(this.virarSuave * clamp(vel / 9.5, 0, 1) * 0.62, -0.68, 0.68) : 0;
+    this.inclinacaoVis = aproxima(this.inclinacaoVis, alvoIncl, 11, dt);
+    if (!this.noChao) {
+      this.deriva = aproxima(this.deriva, 0, 6, dt);
+      this.freandoVis = aproxima(this.freandoVis, 0, 8, dt);
+    }
+    if (this.noChao) this.compressao = aproxima(this.compressao, 0, 6.5, dt);
 
     vis.raiz.position.copy(this.pos);
     vis.raiz.rotation.set(0, this.rumo, 0);
@@ -921,12 +971,14 @@ export class Piloto {
     } else if (this.noChao) {
       corpo.position.set(0, 0, 0);
       // +X e a esquerda: rolagem positiva levanta a esquerda, entao curva a direita e positiva
-      corpo.rotation.set(-this.arfagem, 0, -this.rolagemChao * 0.5 + this.inclinacaoVis, 'YXZ');
+      corpo.rotation.set(-this.arfagem, 0, -this.rolagemChao * 0.5 + this.inclinacaoVis * 0.85, 'YXZ');
     } else {
       corpo.position.set(0, 0, 0);
       corpo.rotation.set(-(this.arfagemAr + this.mortal), this.giro, 0, 'YXZ');
     }
     corpo.updateMatrix();
+    // contra-esterco sutil quando a traseira escapa de lado na derrapagem
+    const guidao = this.noChao ? clamp(this.virarSuave * -0.28 + this.deriva * 0.55, -0.45, 0.45) : 0;
     vis.atualizar({
       rodaAng: this.rodaAng,
       pedalAng: this.pedalAng,
@@ -937,9 +989,14 @@ export class Piloto {
       chute: this.socoChute,
       compressao: this.compressao,
       inclinacao: this.inclinacaoVis,
-      pedalando: pedala && c.sprint,
-      guidaoAng: this.noChao ? this.virarSuave * -0.25 : 0,
+      pedalando: pedala && (c.sprint || vel < 12),
+      guidaoAng: guidao,
       agachado: this.noChao && !pedala ? clamp((vel - 13) / 7, 0, 1) : 0,
+      arfagem: this.noChao ? this.arfagem : this.arfagemAr,
+      freando: this.freandoVis,
+      pularCarga: this.noChao ? this.pularCarga / 0.45 : 0,
+      deriva: this.deriva,
+      noAr: !this.noChao,
     });
     // pisca quando invulneravel
     vis.raiz.visible = this.invuln <= 0 || Math.floor(this.invuln * 12) % 2 === 0;

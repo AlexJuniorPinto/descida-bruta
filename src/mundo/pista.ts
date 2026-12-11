@@ -39,9 +39,28 @@ export interface Caminho {
   sSai: number;
   /** carater do atalho (vai na placa da entrada) */
   tipo?: TipoAtalho;
+  /** caixa envolvente XZ para pular atalhos distantes em O(1) nas consultas de fisica */
+  minX?: number;
+  maxX?: number;
+  minZ?: number;
+  maxZ?: number;
 }
 
-export type TipoAtalho = 'mata' | 'saltos' | 'pedras';
+export type TipoAtalho = 'mata' | 'saltos' | 'pedras' | 'ingreme';
+
+/** Descida natural muito ingreme fora da pista (sem faixa asfaltada/batida, puro freeride) */
+export interface Encosta {
+  ax: number;
+  az: number;
+  ay: number;
+  bx: number;
+  bz: number;
+  by: number;
+  sEntra: number;
+  sSai: number;
+  largura: number;
+  declive: number;
+}
 
 export interface Consulta {
   h: number;
@@ -66,10 +85,11 @@ export class Dica {
 export class Pista {
   def: DefPista;
   caminhos: Caminho[] = [];
+  encostas: Encosta[] = [];
   comprimento = 0;
   sChegada = 0;
-  // grade do terreno
-  cel = 2;
+  // grade do terreno (3 m: 2,25x menos vertices e geracao muito mais rapida mantendo relevo liso)
+  cel = 3;
   x0 = 0;
   z0 = 0;
   nx = 0;
@@ -77,6 +97,7 @@ export class Pista {
   alt!: Float32Array; // altura de render e de fisica fora das faixas
   distPrincipal!: Float32Array;
   ladoAtalho!: Uint8Array; // 1 = celula coberta por faixa de algum caminho
+  encostaIngreme!: Float32Array; // 0..1: corredores naturais de descida muito ingreme fora da pista
 
   constructor(def: DefPista) {
     this.def = def;
@@ -94,6 +115,7 @@ export class Pista {
     this.sChegada = this.comprimento - 90;
     // atalho primeiro: os saltos se acomodam em volta das bocas dele
     this.gerarAtalhos();
+    this.gerarEncostas();
     this.colocarObstaculos(p);
     this.gerarGrade();
   }
@@ -113,11 +135,10 @@ export class Pista {
     let rumo = 0;
     let lado = r() < 0.5 ? 1 : -1;
     let comp = 45;
-    // grampos marcados: e neles que o atalho corta caminho pelo meio do mato
+    // grampos marcados: e neles que atalhos e descidas fora da pista cortam caminho
     const nPernas = Math.max(4, Math.round(total / 150));
     const grampos = new Set<number>();
-    // ate tres grampos marcados; os outros atalhos cortam curva em S
-    const qtd = Math.min(3, def.atalhos) + (def.sinuosidade > 0.6 ? 1 : 0);
+    const qtd = Math.min(4, Math.ceil(def.atalhos * 0.5)) + (def.sinuosidade > 0.6 ? 1 : 0);
     for (let g = 1; g <= qtd; g++) grampos.add(Math.round((g * nPernas) / (qtd + 1)));
     let perna_ = 0;
     while (comp < total) {
@@ -225,11 +246,11 @@ export class Pista {
     const r = rng(this.def.semente * 13 + 5);
     const def = this.def;
     const pesos: Record<TipoObstaculo, number> =
-      def.mundo === 'mata' ? { kicker: 4, mesa: 3, vala: 1, lombadas: 3, pedras: 2, drop: 1 }
-      : def.mundo === 'canion' ? { kicker: 3, mesa: 3, vala: 3, lombadas: 1, pedras: 2, drop: 2 }
+      def.mundo === 'mata' ? { kicker: 4, mesa: 3, vala: 1, lombadas: 2, pedras: 1, drop: 2 }
+      : def.mundo === 'canion' ? { kicker: 4, mesa: 3, vala: 2, lombadas: 1, pedras: 1, drop: 2 }
       : def.mundo === 'neve' ? { kicker: 4, mesa: 2, vala: 1, lombadas: 2, pedras: 1, drop: 3 }
-      : def.mundo === 'cidade' ? { kicker: 4, mesa: 2, vala: 1, lombadas: 3, pedras: 0, drop: 4 }
-      : { kicker: 3, mesa: 2, vala: 3, lombadas: 1, pedras: 2, drop: 3 };
+      : def.mundo === 'cidade' ? { kicker: 4, mesa: 2, vala: 1, lombadas: 2, pedras: 0, drop: 3 }
+      : { kicker: 3, mesa: 2, vala: 2, lombadas: 1, pedras: 1, drop: 3 };
     const tipos = Object.keys(pesos) as TipoObstaculo[];
     const soma = tipos.reduce((a, t) => a + pesos[t], 0);
     const sortear = (): TipoObstaculo => {
@@ -245,11 +266,11 @@ export class Pista {
     let s = 160;
     const fim = this.sChegada - 60;
     const espaco = (fim - s) / Math.max(1, alvo);
-    while (s < fim && c.obstaculos.length < alvo + 2) {
+    while (s < fim && c.obstaculos.length < alvo) {
       const tipo = sortear();
       const o = this.criarObstaculo(tipo, s, r, c.largura);
       // precisa de trecho reto: grampo no meio de salto e queda certa
-      let reto = !this.caminhos.slice(1).some((a) => Math.abs(a.sEntra - s) < 35 || Math.abs(a.sSai - s) < 35 || Math.abs(a.sEntra - s - o.comp) < 35);
+      let reto = !this.caminhos.slice(1).some((a) => Math.abs(a.sEntra - s) < 32 || Math.abs(a.sSai - s) < 32 || Math.abs(a.sEntra - s - o.comp) < 32);
       for (let q = Math.max(0, Math.floor(s - 14)); q < Math.min(c.n - 1, s + o.comp + 12); q++) {
         if (Math.abs(c.curv[q]) > 0.03) {
           reto = false;
@@ -258,9 +279,9 @@ export class Pista {
       }
       if (reto) {
         c.obstaculos.push(o);
-        s += o.comp + espaco * (0.55 + r() * 0.7);
+        s += o.comp + espaco * (0.72 + r() * 0.65);
       } else {
-        s += 12;
+        s += 14;
       }
     }
   }
@@ -361,41 +382,110 @@ export class Pista {
   private gerarAtalhos() {
     const p = this.caminhos[0];
     const r = rng(this.def.semente * 29 + 1);
-    const candidatos: { i: number; j: number; ganho: number; d: number }[] = [];
-    for (let i = 120; i < p.n - 200; i += 4) {
-      // a trilha volta para a pista bem antes da chegada: saindo dela em diagonal, o
-      // piloto ia direto no pe do arco
-      for (let j = i + 70; j < Math.min(p.n - 160, i + 460); j += 4) {
+    const candidatos: { i: number; j: number; ganho: number; d: number; declive: number; nota: number }[] = [];
+    for (let i = 80; i < p.n - 150; i += 4) {
+      // a trilha volta para a pista antes da chegada: saindo dela em diagonal, o
+      // piloto nao vai no pe do arco
+      for (let j = i + 55; j < Math.min(p.n - 135, i + 540); j += 4) {
         const dx = p.x[j] - p.x[i];
         const dz = p.z[j] - p.z[i];
         const d = Math.hypot(dx, dz);
-        if (d < 28 || d > 150) continue;
-        // com a pista ingreme, o corte de grampo despenca: ate 70% ainda e pedalavel
+        if (d < 24 || d > 200) continue;
+        // permite cortes bem ingremes (ate ~80% de queda media, com miolo chegando perto de 45 graus)
         const queda = p.y[i] - p.y[j];
-        if (queda / d > 0.7) continue;
+        const declive = queda / d;
+        if (declive < 0.08 || declive > 0.8) continue;
         const ganho = (j - i) * PASSO - d;
-        if (ganho < 30) continue;
-        // nas pontas a pista tem que estar quase sem berma, senao a emenda vira degrau
-        if (Math.abs(p.incl[i]) > 0.06 || Math.abs(p.incl[j]) > 0.06) continue;
-        candidatos.push({ i, j, ganho, d });
+        if (ganho < 18) continue;
+        // evita berma exagerada na emenda (senao a lateral da pista principal vira degrau)
+        if (Math.abs(p.incl[i]) > 0.07 || Math.abs(p.incl[j]) > 0.07) continue;
+        const nota = ganho + (declive > 0.4 ? 32 : 0);
+        candidatos.push({ i, j, ganho, d, declive, nota });
       }
     }
-    candidatos.sort((a, b) => b.ganho - a.ganho);
+    candidatos.sort((a, b) => b.nota - a.nota);
     const usados: { i: number; j: number }[] = [];
-    const tipos: TipoAtalho[] = ['mata', 'saltos', 'pedras'];
-    let tipoVez = Math.floor(r() * tipos.length);
+    const tiposBase: TipoAtalho[] = ['mata', 'saltos', 'pedras'];
+    let tipoVez = Math.floor(r() * tiposBase.length);
+    let qtdIngreme = 0;
     for (const c of candidatos) {
       if (this.caminhos.length - 1 >= this.def.atalhos) break;
-      // bocas separadas: duas trilhas saindo do mesmo lugar nao sao duas escolhas
-      if (usados.some((u) => Math.abs(u.i - c.i) < 120 || Math.abs(u.j - c.j) < 90 || Math.abs(u.i - c.j) < 40 || Math.abs(u.j - c.i) < 40)) continue;
-      const tipo = tipos[tipoVez % tipos.length];
+      // bocas separadas para cada trilha ser uma escolha clara
+      if (usados.some((u) => Math.abs(u.i - c.i) < 70 || Math.abs(u.j - c.j) < 55 || Math.abs(u.i - c.j) < 24 || Math.abs(u.j - c.i) < 24)) continue;
+      // cortes muito ingremes viram despencos radicais; garante variedade na pista toda
+      const querIngreme = (c.declive >= 0.44 && qtdIngreme < Math.ceil(this.def.atalhos * 0.45)) || (c.declive >= 0.34 && qtdIngreme < 2);
+      const tipo: TipoAtalho = querIngreme ? 'ingreme' : tiposBase[tipoVez % tiposBase.length];
       const at = this.criarAtalho(p, c.i, c.j, r, tipo);
       if (!at) continue;
       // nao cruza outra trilha
-      if (this.caminhos.slice(1).some((o) => this.encostam(o, at, o.largura / 2 + at.largura / 2 + 6))) continue;
+      if (this.caminhos.slice(1).some((o) => this.encostam(o, at, o.largura / 2 + at.largura / 2 + 5))) continue;
       this.caminhos.push(at);
       usados.push({ i: c.i, j: c.j });
-      tipoVez++;
+      if (tipo === 'ingreme') qtdIngreme++;
+      else tipoVez++;
+    }
+  }
+
+  /**
+   * Descidas muito ingremes fora da pista (sem trilha marcada): corredores naturais que
+   * despencam entre pernas da serra. Quem sai da pista por ali ganha muita velocidade e
+   * corta distancia, mas enfrenta terreno solto, pedras, arvores e controle no limite.
+   */
+  private gerarEncostas() {
+    const p = this.caminhos[0];
+    const r = rng(this.def.semente * 41 + 19);
+    const cands: { i: number; j: number; d: number; declive: number; ganho: number }[] = [];
+    for (let i = 70; i < p.n - 150; i += 6) {
+      for (let j = i + 48; j < Math.min(p.n - 130, i + 480); j += 6) {
+        const dx = p.x[j] - p.x[i];
+        const dz = p.z[j] - p.z[i];
+        const d = Math.hypot(dx, dz);
+        if (d < 24 || d > 165) continue;
+        const queda = p.y[i] - p.y[j];
+        const declive = queda / d;
+        if (declive < 0.34 || declive > 0.78) continue;
+        const ganho = (j - i) * PASSO - d;
+        if (ganho < 16) continue;
+        cands.push({ i, j, d, declive, ganho });
+      }
+    }
+    // prioriza as descidas mais ingremes que realmente cortam caminho
+    cands.sort((a, b) => b.declive * 90 + b.ganho - (a.declive * 90 + a.ganho));
+    const alvo = 6;
+    for (const c of cands) {
+      if (this.encostas.length >= alvo) break;
+      const ax = p.x[c.i], az = p.z[c.i], ay = p.y[c.i];
+      const bx = p.x[c.j], bz = p.z[c.j], by = p.y[c.j];
+      const mx = (ax + bx) * 0.5;
+      const mz = (az + bz) * 0.5;
+      // nao empilha em cima de outra encosta nem colada no miolo de um atalho formal
+      if (this.encostas.some((e) => Math.hypot((e.ax + e.bx) * 0.5 - mx, (e.az + e.bz) * 0.5 - mz) < 42)) continue;
+      const pertoAtalho = this.caminhos.slice(1).some((a) => {
+        const mid = Math.floor(a.n / 2);
+        return Math.hypot(a.x[mid] - mx, a.z[mid] - mz) < 20;
+      });
+      if (pertoAtalho) continue;
+      // o corredor nao pode atravessar outra perna distante da pista no meio
+      let cruza = false;
+      for (let t = 0.2; t <= 0.8 && !cruza; t += 0.15) {
+        const px = lerp(ax, bx, t);
+        const pz = lerp(az, bz, t);
+        for (let q = 0; q < p.n; q += 4) {
+          if (Math.abs(q - c.i) < 26 || Math.abs(q - c.j) < 26) continue;
+          if ((p.x[q] - px) ** 2 + (p.z[q] - pz) ** 2 < (p.largura / 2 + 9) ** 2) {
+            cruza = true;
+            break;
+          }
+        }
+      }
+      if (cruza) continue;
+      this.encostas.push({
+        ax, az, ay, bx, bz, by,
+        sEntra: c.i * PASSO,
+        sSai: c.j * PASSO,
+        largura: 18 + r() * 8,
+        declive: c.declive,
+      });
     }
   }
 
@@ -460,14 +550,14 @@ export class Pista {
     const n = xs.length;
     if (n < 20) return null;
     // nao pode encostar na pista principal fora das pontas
-    const largura = tipo === 'saltos' ? 6.5 : tipo === 'pedras' ? 5.5 : 5;
+    const largura = tipo === 'saltos' ? 6.5 : tipo === 'pedras' ? 5.5 : tipo === 'ingreme' ? 4.6 : 5.2;
     for (let k = 14; k < n - 14; k += 2) {
       for (let q = 0; q < p.n; q += 3) {
         // perto das pontas o atalho nasce colado na pista: ali nao conta
-        if (Math.abs(q - i) < 30 || Math.abs(q - j) < 30) continue;
+        if (Math.abs(q - i) < 28 || Math.abs(q - j) < 28) continue;
         const ex = p.x[q] - xs[k];
         const ez = p.z[q] - zs[k];
-        if (ex * ex + ez * ez < (p.largura / 2 + largura / 2 + 5) ** 2) return null;
+        if (ex * ex + ez * ez < (p.largura / 2 + largura / 2 + 4.5) ** 2) return null;
       }
     }
     const x = Float32Array.from(xs);
@@ -476,11 +566,34 @@ export class Pista {
     const ru = new Float32Array(n);
     const curv = new Float32Array(n);
     const incl = new Float32Array(n);
+    // tangentes verticais nas pontas alinhadas com a inclinacao da pista principal:
+    // a emenda fica lisa (sem degrau), enquanto o miolo despenca com forca
+    const dir0x = x[1] - x[0], dir0z = z[1] - z[0];
+    const dir1x = x[n - 1] - x[n - 2], dir1z = z[n - 1] - z[n - 2];
+    const len0 = Math.hypot(dir0x, dir0z) || 1;
+    const len1 = Math.hypot(dir1x, dir1z) || 1;
+    const cos0 = clamp((dir0x / len0) * Math.sin(p.rumo[i]) + (dir0z / len0) * Math.cos(p.rumo[i]), 0.2, 1);
+    const cos1 = clamp((dir1x / len1) * Math.sin(p.rumo[j]) + (dir1z / len1) * Math.cos(p.rumo[j]), 0.2, 1);
+    const slp0 = (p.y[Math.min(p.n - 1, i + 1)] - p.y[i]) * cos0;
+    const slp1 = (p.y[j] - p.y[Math.max(0, j - 1)]) * cos1;
+    const y0 = p.y[i], y1 = p.y[j];
+    const m0 = slp0 * (n - 1);
+    const m1 = slp1 * (n - 1);
     for (let k = 0; k < n; k++) {
       const t = k / (n - 1);
-      // perfil de trilha: comeca suave, despenca no meio, aplaina antes de voltar
-      const e = smooth(0, 1, t) * 0.7 + t * 0.3;
-      y[k] = lerp(p.y[i], p.y[j], e) + Math.sin(t * Math.PI) * 0.8;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const h00 = 2 * t3 - 3 * t2 + 1;
+      const h10 = t3 - 2 * t2 + t;
+      const h01 = -2 * t3 + 3 * t2;
+      const h11 = t3 - t2;
+      let yk = h00 * y0 + h10 * m0 + h01 * y1 + h11 * m1;
+      if (tipo === 'ingreme') {
+        // acentua o mergulho no miolo mantendo as pontas exatamente rasas com a pista
+        const janela = Math.sin(t * Math.PI);
+        yk += janela * janela * Math.sin((0.5 - t) * Math.PI) * Math.min(3.5, (y0 - y1) * 0.08);
+      }
+      y[k] = yk;
       const k2 = Math.min(n - 1, k + 1);
       const k1 = Math.max(0, k - 1);
       ru[k] = Math.atan2(x[k2] - x[k1], z[k2] - z[k1]);
@@ -497,23 +610,36 @@ export class Pista {
       curv[k] = dth / (2 * PASSO);
       incl[k] = clamp(curv[k] * 6, -0.3, 0.3);
     }
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let k = 0; k < n; k++) {
+      if (x[k] < minX) minX = x[k];
+      if (x[k] > maxX) maxX = x[k];
+      if (z[k] < minZ) minZ = z[k];
+      if (z[k] > maxZ) maxZ = z[k];
+    }
+    const margem = largura / 2 + 3;
     const at: Caminho = {
       n, x, z, y, rumo: ru, curv, incl, largura, principal: false, obstaculos: [],
       sEntra: i * PASSO, sSai: j * PASSO, tipo,
+      minX: minX - margem, maxX: maxX + margem, minZ: minZ - margem, maxZ: maxZ + margem,
     };
-    // o carater da trilha: e ele que cobra o tempo que ela poupa
+    // o carater da trilha (mais enxuto: o risco principal vem da velocidade e do declive)
     const meia = largura / 2 - 0.3;
     const cabe = (s0: number, comp: number) => s0 > 14 && s0 + comp < n - 16;
-    if (tipo === 'mata') {
-      if (cabe(n * 0.45, 14)) at.obstaculos.push({ tipo: 'drop', s0: n * 0.45, comp: 14, altura: 1.6 + r() * 0.6, lc: 0, meia, a: 14, b: 0 });
+    if (tipo === 'ingreme') {
+      // sem obstaculo artificial empilhado: a queda forte e a faixa estreita ja cobram caro
+      if (n > 85 && cabe(n * 0.66, 12)) {
+        at.obstaculos.push({ tipo: 'pedras', s0: n * 0.66, comp: 12, altura: 0.24, lc: 0, meia, a: r() * 100, b: 0 });
+      }
+    } else if (tipo === 'mata') {
+      if (n > 50 && cabe(n * 0.46, 14)) at.obstaculos.push({ tipo: 'drop', s0: n * 0.46, comp: 14, altura: 1.3 + r() * 0.5, lc: 0, meia, a: 14, b: 0 });
     } else if (tipo === 'saltos') {
-      // dois kickers no meio da trilha, centrados: e uma linha de pulo, nao um desvio
-      for (const f of n > 80 ? [0.28, 0.6] : [0.4]) {
-        if (cabe(n * f, 7)) at.obstaculos.push({ tipo: 'kicker', s0: n * f, comp: 7, altura: 1.1 + r() * 0.5, lc: 0, meia: Math.min(meia, 2.6), a: 6.5, b: 0 });
+      const pos = n > 105 ? [0.3, 0.62] : [0.44];
+      for (const f of pos) {
+        if (cabe(n * f, 7)) at.obstaculos.push({ tipo: 'kicker', s0: n * f, comp: 7, altura: 1.0 + r() * 0.45, lc: 0, meia: Math.min(meia, 2.6), a: 6.5, b: 0 });
       }
     } else {
-      if (cabe(n * 0.22, 16)) at.obstaculos.push({ tipo: 'pedras', s0: n * 0.22, comp: 16, altura: 0.3, lc: 0, meia, a: r() * 100, b: 0 });
-      if (cabe(n * 0.62, 14)) at.obstaculos.push({ tipo: 'drop', s0: n * 0.62, comp: 14, altura: 1.4 + r() * 0.5, lc: 0, meia, a: 14, b: 0 });
+      if (cabe(n * 0.36, 15)) at.obstaculos.push({ tipo: 'pedras', s0: n * 0.36, comp: 15, altura: 0.26, lc: 0, meia, a: r() * 100, b: 0 });
     }
     return at;
   }
@@ -530,7 +656,7 @@ export class Pista {
         maxz = Math.max(maxz, c.z[i]);
       }
     }
-    const borda = 150;
+    const borda = 165;
     this.x0 = Math.floor((minx - borda) / this.cel) * this.cel;
     this.z0 = Math.floor((minz - borda) / this.cel) * this.cel;
     this.nx = Math.ceil((maxx + borda - this.x0) / this.cel) + 1;
@@ -653,20 +779,66 @@ export class Pista {
     for (let id = 0; id < N; id++) if (isNaN(base[id])) base[id] = p.y[0];
 
     const alt = new Float32Array(N);
+    const encostaIngreme = new Float32Array(N);
     const sem = this.def.semente;
     const mundo = this.def.mundo;
+    // pre-calcula corredores naturais de descida muito ingreme fora da pista
+    const encAlvo = new Float32Array(N);
+    const encPeso = new Float32Array(N);
+    for (const enc of this.encostas) {
+      const dx = enc.bx - enc.ax;
+      const dz = enc.bz - enc.az;
+      const comp = Math.hypot(dx, dz) || 1;
+      const ux = dx / comp;
+      const uz = dz / comp;
+      const rx = -uz;
+      const rz = ux;
+      const minX = Math.floor((Math.min(enc.ax, enc.bx) - enc.largura - this.x0) / cel);
+      const maxX = Math.ceil((Math.max(enc.ax, enc.bx) + enc.largura - this.x0) / cel);
+      const minZ = Math.floor((Math.min(enc.az, enc.bz) - enc.largura - this.z0) / cel);
+      const maxZ = Math.ceil((Math.max(enc.az, enc.bz) + enc.largura - this.z0) / cel);
+      for (let gz = Math.max(0, minZ); gz <= Math.min(this.nz - 1, maxZ); gz++) {
+        const wz = this.z0 + gz * cel;
+        for (let gx = Math.max(0, minX); gx <= Math.min(this.nx - 1, maxX); gx++) {
+          const wx = this.x0 + gx * cel;
+          const vx = wx - enc.ax;
+          const vz = wz - enc.az;
+          const along = vx * ux + vz * uz;
+          const t = along / comp;
+          if (t < -0.05 || t > 1.05) continue;
+          const lat = Math.abs(vx * rx + vz * rz);
+          if (lat > enc.largura) continue;
+          const tc = clamp(t, 0, 1);
+          // mergulho forte no miolo, entrada, saida e laterais continuas (sem paredao artificial)
+          const s1 = smooth(0, 1, tc);
+          const s2 = smooth(0, 1, s1);
+          const e = lerp(s1, s2, 0.28);
+          const calha = 1 - (lat / enc.largura) ** 2;
+          const yChute = lerp(enc.ay, enc.by, e) - calha * 0.8;
+          const m = smooth(0, 0.16, tc) * (1 - smooth(0.84, 1, tc)) * (1 - smooth(enc.largura * 0.3, enc.largura, lat));
+          const id = gz * this.nx + gx;
+          if (m > encPeso[id]) {
+            encPeso[id] = m;
+            encAlvo[id] = yChute;
+          }
+          if (m > encostaIngreme[id]) encostaIngreme[id] = m;
+        }
+      }
+    }
     for (let gz = 0; gz < this.nz; gz++) {
       for (let gx = 0; gx < this.nx; gx++) {
         const id = gz * this.nx + gx;
         const wx = this.x0 + gx * cel;
         const wz = this.z0 + gz * cel;
         const d = Math.min(perto[id], distP[id]);
-        // a pista corre num vale raso: o mato sobe dos dois lados e segura quem sai
-        const longe = smooth(10, 120, distP[id]);
-        const vale = longe * (mundo === 'canion' ? 26 : 14) + smooth(6, 30, d) * 2.5;
-        const morro = (fbm2(wx / 90, wz / 90, sem) - 0.5) * 22 * smooth(12, 70, d);
-        const miudo = (ruido2(wx / 7, wz / 7, sem + 5) - 0.5) * 1.1 * smooth(4, 14, d);
-        const terreno = base[id] + vale + morro + miudo;
+        const emEnc = encPeso[id];
+        // borda aberta para sair da pista com liberdade; o vale so segura bem longe
+        const longe = smooth(48, 145, distP[id]);
+        const vale = (longe * (mundo === 'canion' ? 22 : 12) + smooth(18, 55, d) * 0.8) * (1 - emEnc * 0.9);
+        const morro = (fbm2(wx / 90, wz / 90, sem) - 0.5) * 18 * smooth(22, 85, d) * (1 - emEnc * 0.75);
+        const miudo = (ruido2(wx / 7, wz / 7, sem + 5) - 0.5) * (0.95 + emEnc * 0.4) * smooth(4, 14, d);
+        let terreno = base[id] + vale + morro + miudo;
+        if (emEnc > 0.001) terreno = lerp(terreno, encAlvo[id] + miudo * 0.85, emEnc * 0.92);
         const meia = (perto[id] < 1e8 ? 1 : 0);
         const t = meia ? smooth(5, 13, perto[id]) : 1;
         alt[id] = meia ? lerp(altPerto[id], terreno, t) : terreno;
@@ -694,7 +866,7 @@ export class Pista {
               if (gx < 0 || gz < 0 || gx >= this.nx || gz >= this.nz) continue;
               const id = gz * this.nx + gx;
               const ao = (this.x0 + gx * cel - px) * fx + (this.z0 + gz * cel - pz) * fz;
-              if (coberto[id] && Math.abs(ao) < 0.8) alt[id] = Math.min(alt[id], c.y[i] - o.b - 0.6);
+              if (coberto[id] && Math.abs(ao) < cel * 0.6) alt[id] = Math.min(alt[id], c.y[i] - o.b - 0.6);
             }
           }
         }
@@ -703,6 +875,13 @@ export class Pista {
     this.alt = alt;
     this.distPrincipal = distP;
     this.ladoAtalho = coberto;
+    this.encostaIngreme = encostaIngreme;
+  }
+
+  emEncostaIngreme(x: number, z: number): number {
+    const gx = clamp(Math.round((x - this.x0) / this.cel), 0, this.nx - 1);
+    const gz = clamp(Math.round((z - this.z0) / this.cel), 0, this.nz - 1);
+    return this.encostaIngreme[gz * this.nx + gx];
   }
 
   /** altura da grade com a mesma triangulacao da malha (diagonal fixa) */
@@ -800,6 +979,8 @@ export class Pista {
     for (let ci = 0; ci < this.caminhos.length; ci++) {
       const c = this.caminhos[ci];
       if (ci > 0) {
+        // descarte O(1) pela caixa envolvente do atalho
+        if (x < c.minX! || x > c.maxX! || z < c.minZ! || z > c.maxZ!) continue;
         // atalho longe: nem procura (barato para os seis pilotos)
         const lg = dica.longe[ci] ?? 0;
         if (lg > 0) {

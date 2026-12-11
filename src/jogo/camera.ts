@@ -14,6 +14,7 @@ export class CameraJogo {
   private olhar = new THREE.Vector3();
   private tremor = 0;
   private fov = 68;
+  private rolagem = 0;
   private dica = new Dica();
   private rumoSuave = 0;
   private iniciada = false;
@@ -73,11 +74,14 @@ export class CameraJogo {
       this.rumoSuave += d * (1 - Math.exp(-(p.noChao ? 5 : 2.5) * dt));
     }
     const f = new THREE.Vector3(Math.sin(this.rumoSuave), 0, Math.cos(this.rumoSuave));
+    const r = new THREE.Vector3(-Math.cos(this.rumoSuave), 0, Math.sin(this.rumoSuave));
     const alvo = p.estado === 'caido' ? p.visual.piloto.getWorldPosition(new THREE.Vector3()) : p.pos;
-    // salto grande: a camera abre e sobe para mostrar a altura
+    // salto grande: a camera abre e sobe para mostrar a altura; descida muito ingreme: sobe um
+    // pouco e olha mais para baixo para enxergar o despenco adiante
     const voo = !p.noChao && p.estado !== 'caido' ? clamp((p.tempoAr - 0.3) * 2.2, 0, 1.6) : 0;
-    const dist = 4.4 + clamp(vel / 28, 0, 1) * 1.4 + voo;
-    const alt = 1.9 + clamp(vel / 28, 0, 1) * 0.35 + voo * 0.7;
+    const ingreme = p.noChao && !caido ? clamp((-p.arfagem - 0.22) * 1.8, 0, 1.1) : 0;
+    const dist = 4.35 + clamp(vel / 28, 0, 1) * 1.35 + voo + ingreme * 0.45;
+    const alt = 1.88 + clamp(vel / 28, 0, 1) * 0.35 + voo * 0.7 + ingreme * 0.85;
     const desejado = new THREE.Vector3(alvo.x - f.x * dist, alvo.y + alt, alvo.z - f.z * dist);
     // nao entra no chao
     const hc = pista.consultar(desejado.x, desejado.z, this.dica).h + 0.8;
@@ -88,11 +92,17 @@ export class CameraJogo {
       this.olhar.copy(alvo);
       this.iniciada = true;
     }
-    const k = caido ? 2 : 9;
+    const k = caido ? 2 : 9.5;
     this.pos.x = aproxima(this.pos.x, desejado.x, k, dt);
     this.pos.z = aproxima(this.pos.z, desejado.z, k, dt);
-    this.pos.y = aproxima(this.pos.y, desejado.y, p.noChao ? 7 : 3.5, dt);
-    const olharAlvo = new THREE.Vector3(alvo.x + f.x * 3.5, alvo.y + 1.0, alvo.z + f.z * 3.5);
+    this.pos.y = aproxima(this.pos.y, desejado.y, p.noChao ? 7.5 : 3.5, dt);
+    // antecipa a curva deslocando o foco levemente para o lado que o piloto esta inclinando
+    const focoLat = !caido && p.noChao ? p.inclinacaoVis * 1.1 : 0;
+    const olharAlvo = new THREE.Vector3(
+      alvo.x + f.x * (3.6 + ingreme * 2.2) + r.x * focoLat,
+      alvo.y + 1.0 - ingreme * 0.55,
+      alvo.z + f.z * (3.6 + ingreme * 2.2) + r.z * focoLat
+    );
     this.olhar.lerp(olharAlvo, 1 - Math.exp(-12 * dt));
 
     this.cam.position.copy(this.pos);
@@ -108,6 +118,10 @@ export class CameraJogo {
       this.cam.position.x += (Math.random() - 0.5) * t * 0.6;
     }
     this.cam.lookAt(this.olhar);
+    // inclinacao bem sutil do horizonte nas curvas fechadas: transmite forca G sem enjoar
+    const rolAlvo = !caido && p.noChao ? clamp(-p.inclinacaoVis * 0.065, -0.05, 0.05) : 0;
+    this.rolagem = aproxima(this.rolagem, rolAlvo, 7, dt);
+    if (Math.abs(this.rolagem) > 0.0005) this.cam.rotateZ(this.rolagem);
     // o campo abre com a velocidade: e o que faz 80 km/h parecerem 80
     const fovAlvo = 64 + clamp((vel - 6) / 24, 0, 1.15) * 22 + (turbo ? 10 : 0);
     this.fov = aproxima(this.fov, fovAlvo, 3, dt);

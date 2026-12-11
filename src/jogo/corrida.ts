@@ -33,7 +33,7 @@ interface Projetil {
   autor: Piloto;
 }
 
-const PASSO = 1 / 120;
+const PASSO = 1 / 90;
 
 export class Corrida implements Mundo {
   pilotos: Piloto[] = [];
@@ -237,8 +237,10 @@ export class Corrida implements Mundo {
 
     this.acum += dt;
     let primeiro = true;
-    while (this.acum >= PASSO) {
+    let passos = 0;
+    while (this.acum >= PASSO && passos < 4) {
       this.acum -= PASSO;
+      passos++;
       for (let i = 0; i < this.pilotos.length; i++) {
         const p = this.pilotos[i];
         let c: Comandos;
@@ -260,6 +262,7 @@ export class Corrida implements Mundo {
       }
       primeiro = false;
     }
+    if (this.acum > PASSO * 2) this.acum = 0;
 
     for (const p of this.pilotos) {
       // queda: espera e renasce
@@ -277,16 +280,17 @@ export class Corrida implements Mundo {
           this.tempoFim = 0;
         }
       }
-      if (p.estado === 'grade') p.atualizarVisual(dt, comandosVazios());
+      // IK e matrizes do piloto atualizados 1x por quadro renderizado (nao a cada subpasso de fisica)
+      if (p.estado !== 'caido') p.atualizarVisual(dt, p.estado === 'grade' ? comandosVazios() : p.ultimoComando);
     }
     if (this.fase === 'fim') this.tempoFim += dt;
 
     // fora do percurso: longe da pista e fora de atalho
     for (const j of this.humanos) {
-      // da para descer pelo mato; so volta quem se perdeu de verdade
-      if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 120) {
+      // liberdade total para descer pelo mato e encostas; so volta quem se perdeu muito longe
+      if (j.estado === 'correndo' && j.q.caminho < 0 && j.q.dist > 155) {
         j.foraTempo += dt;
-        if (j.foraTempo > 1.6) {
+        if (j.foraTempo > 2.4) {
           j.foraTempo = 0;
           j.renascer(this.pista);
           this.eventos.push({ tipo: 'item', piloto: j, item: 'renasceu' });

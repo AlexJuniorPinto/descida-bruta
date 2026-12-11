@@ -3,9 +3,11 @@ rem Descida Bruta: instala na primeira vez, compila e abre o jogo no navegador.
 rem O servidor tambem atende a rede local: o celular no mesmo Wi-Fi abre pelo endereco
 rem "Network" que aparece abaixo (o Windows pode pedir para liberar o Node no firewall).
 cd /d "%~dp0"
-if not exist "..\motor 3d relacional\node_modules" (
+set "MOTOR=..\motor 3d"
+if not exist "%MOTOR%" set "MOTOR=..\motor 3d relacional"
+if not exist "%MOTOR%\node_modules" (
   echo Instalando dependencias do motor...
-  pushd "..\motor 3d relacional"
+  pushd "%MOTOR%"
   call npm install
   popd
 )

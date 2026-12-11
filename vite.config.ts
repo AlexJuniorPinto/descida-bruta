@@ -1,12 +1,17 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import path from 'node:path';
 
 // O jogo nao copia o motor: importa direto da pasta dele, para que melhoria no motor
 // chegue aqui sem sincronizar nada. O three tambem vem de la, senao o motor e o jogo
 // carregariam duas copias e os instanceof do three quebrariam.
 const raiz = path.dirname(fileURLToPath(import.meta.url));
-const motor = path.resolve(raiz, '../motor 3d relacional');
+const candidatosMotor = [
+  path.resolve(raiz, '../motor 3d'),
+  path.resolve(raiz, '../motor 3d relacional'),
+];
+const motor = candidatosMotor.find((p) => fs.existsSync(p)) ?? candidatosMotor[0];
 
 export default defineConfig({
   base: './',

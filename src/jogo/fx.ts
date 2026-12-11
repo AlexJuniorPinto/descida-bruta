@@ -8,7 +8,7 @@ type TipoPart = 'poeira' | 'terra' | 'faisca' | 'turbo';
  */
 export class Particulas {
   obj: THREE.Points;
-  private n = 3000;
+  private n = 900;
   private pos: Float32Array;
   private vel: Float32Array;
   private cor: Float32Array;
@@ -18,8 +18,11 @@ export class Particulas {
   private gravidade: Float32Array;
   private alfa: Float32Array;
   private prox = 0;
+  private vivas = false;
+  private corSuja = false;
   private corPoeira: THREE.Color;
   private corTerra: THREE.Color;
+  private corTmp = new THREE.Color();
 
   constructor(corPoeira: string, corTerra: string) {
     const n = this.n;
@@ -78,12 +81,12 @@ export class Particulas {
         this.vidaMax[i] = 0.8;
         this.gravidade[i] = 11;
       } else if (tipo === 'faisca') {
-        c = new THREE.Color().setHSL(0.12 + Math.random() * 0.05, 1, 0.65);
+        c = this.corTmp.setHSL(0.12 + Math.random() * 0.05, 1, 0.65);
         this.tam[i] = 0.12 + Math.random() * 0.1;
         this.vidaMax[i] = 0.35;
         this.gravidade[i] = 4;
       } else {
-        c = new THREE.Color().setHSL(0.02 + Math.random() * 0.08, 1, 0.55);
+        c = this.corTmp.setHSL(0.02 + Math.random() * 0.08, 1, 0.55);
         this.tam[i] = 0.3 + Math.random() * 0.25;
         this.vidaMax[i] = 0.35;
         this.gravidade[i] = -1;
@@ -93,16 +96,27 @@ export class Particulas {
       this.cor[i * 3 + 2] = c.b;
       this.vida[i] = this.vidaMax[i];
     }
+    if (qtd > 0) {
+      this.vivas = true;
+      this.corSuja = true;
+    }
   }
 
   atualizar(dt: number) {
+    if (!this.vivas) return;
+    let alguma = false;
     for (let i = 0; i < this.n; i++) {
       if (this.vida[i] <= 0) {
         this.alfa[i] = 0;
         continue;
       }
       this.vida[i] -= dt;
-      const f = Math.max(0, this.vida[i] / this.vidaMax[i]);
+      if (this.vida[i] <= 0) {
+        this.alfa[i] = 0;
+        continue;
+      }
+      alguma = true;
+      const f = this.vida[i] / this.vidaMax[i];
       this.vel[i * 3 + 1] -= this.gravidade[i] * dt;
       this.vel[i * 3] *= 1 - dt * 1.5;
       this.vel[i * 3 + 2] *= 1 - dt * 1.5;
@@ -112,10 +126,14 @@ export class Particulas {
       this.alfa[i] = this.gravidade[i] < 0 ? f * 0.55 : Math.min(1, f * 2);
       if (this.gravidade[i] < 0 && this.gravidade[i] > -0.8) this.tam[i] += dt * 1.2; // poeira abre
     }
+    this.vivas = alguma;
     const g = this.obj.geometry;
     (g.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (g.attributes.alfa as THREE.BufferAttribute).needsUpdate = true;
     (g.attributes.tam as THREE.BufferAttribute).needsUpdate = true;
-    (g.attributes.cor as THREE.BufferAttribute).needsUpdate = true;
+    if (this.corSuja) {
+      (g.attributes.cor as THREE.BufferAttribute).needsUpdate = true;
+      this.corSuja = false;
+    }
   }
 }
