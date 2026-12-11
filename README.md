@@ -6,7 +6,7 @@ mato e turbo de adrenalina. A mecânica segue a dos jogos de downhill de console
 dos anos 2000; pistas, pilotos, nomes e visual são originais.
 
 Todos os modelos 3D (bike, piloto, árvores, pedras, casas, arcos, placas, itens, torcida)
-nascem de DSL relacional compilada pelo **Motor 3D Relacional** (`../motor 3d relacional`),
+nascem de DSL relacional compilada pelo **Motor 3D Relacional** (`../motor 3d`, com fallback para `../motor 3d relacional`),
 importado direto da pasta dele, sem cópia.
 
 ## Jogar
@@ -33,8 +33,24 @@ npm run build    # confere tipos e gera dist/
 npm run preview  # serve o dist/
 ```
 
-O motor precisa estar em `../motor 3d relacional` com `node_modules` instalado (o three, o
+O motor precisa estar em `../motor 3d` (ou `../motor 3d relacional`) com `node_modules` instalado (o three, o
 zod e o three-bvh-csg vêm de lá).
+
+### Publicar no GitHub Pages (sem subir o motor 3D)
+
+O `npm run build` empacota o jogo e as peças usadas do motor dentro de `dist/`, então o GitHub Pages não precisa do repositório do motor. O site publicado usa a branch **`gh-pages`**:
+
+```bash
+npm run deploy:pages
+```
+
+Para que **toda vez que você subir para a `main` a `gh-pages` atualize automaticamente**, ative os hooks versionados do repositório uma única vez:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Com isso ativo, qualquer `git push` para `main` roda `.githooks/pre-push` → `npm run deploy:pages` automaticamente (para pular pontualmente, use `DESCIDA_SKIP_PAGES=1 git push`). No GitHub, basta deixar **Settings → Pages → Deploy from a branch → `gh-pages` / `/root`**.
 
 ### Duas versões
 

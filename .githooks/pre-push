@@ -1,0 +1,19 @@
+#!/bin/sh
+# Atualiza automaticamente a branch gh-pages (GitHub Pages) toda vez que a branch main receber push.
+# Para pular pontualmente: DESCIDA_SKIP_PAGES=1 git push
+
+if [ "$DESCIDA_SKIP_PAGES" = "1" ]; then
+  exit 0
+fi
+
+atualizou_main=0
+while read local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    atualizou_main=1
+  fi
+done
+
+if [ "$atualizou_main" = "1" ]; then
+  echo "[pre-push] Push para main detectado -> atualizando branch gh-pages..."
+  npm run deploy:pages || exit 1
+fi
