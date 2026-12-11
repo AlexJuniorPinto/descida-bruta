@@ -156,7 +156,7 @@ export class Cenario {
 // ---------------- construcao ----------------
 
 function texturaRuido(tons: number, contraste: number): THREE.CanvasTexture {
-  const tam = 192;
+  const tam = 256;
   const cv = document.createElement('canvas');
   cv.width = cv.height = tam;
   const ctx = cv.getContext('2d')!;
@@ -668,7 +668,7 @@ async function semearCobertura(cen: Cenario, pista: Pista, mundo: Mundo) {
   const def = pista.def;
   const cob = COBERTURA[mundo];
   const rc = rng(def.semente * 31 + 7);
-  const fator = (ehToque ? 0.5 : 1) * cob.densidade;
+  const fator = (ehToque ? 0.8 : 1) * cob.densidade;
   const meia = def.largura / 2;
   const x1 = pista.x0 + pista.nx * pista.cel;
   const z1 = pista.z0 + pista.nz * pista.cel;

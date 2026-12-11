@@ -1,5 +1,4 @@
 import { BIKES, PILOTOS, PISTAS, type Melhoria } from './dados';
-import { ehToque } from './ui/toque';
 
 export interface CarreiraAtual {
   torneio: string;
@@ -25,7 +24,7 @@ export interface Save {
   estrelas: string[];
   /** melhor descida no contra o relogio, amostrada a cada 0,1 s: x, y, z, rumo, arfagem */
   fantasmas: Record<string, { tempo: number; pts: number[] }>;
-  opcoes: { musica: number; efeitos: number; sombras: boolean; resolucao: number; dificuldade: number };
+  opcoes: { musica: number; efeitos: number; sombras: boolean; resolucao: number; dificuldade: number; migradoGraficos?: boolean };
   estatisticas: { corridas: number; vitorias: number; derrubadas: number; quedas: number; maiorCombo: number; maiorAr: number };
 }
 
@@ -92,9 +91,7 @@ export function saveNovo(): Save {
     carreira: null,
     estrelas: [],
     fantasmas: {},
-    // celular comeca sem sombra: e o que mais pesa na GPU de telefone, e o ajuste automatico
-    // so desliga depois de alguns segundos travando
-    opcoes: { musica: 0.55, efeitos: 0.9, sombras: !ehToque, resolucao: 1, dificuldade: 1 },
+    opcoes: { musica: 0.55, efeitos: 0.9, sombras: true, resolucao: 1, dificuldade: 1, migradoGraficos: true },
     estatisticas: { corridas: 0, vitorias: 0, derrubadas: 0, quedas: 0, maiorCombo: 0, maiorAr: 0 },
   };
   return LIVRE ? liberarTudo(s) : s;
@@ -108,6 +105,14 @@ export function carregar(): Save {
     // campos que vieram depois ganham o padrao
     const base = saveNovo();
     const junto = { ...base, ...s, opcoes: { ...base.opcoes, ...s.opcoes }, estatisticas: { ...base.estatisticas, ...s.estatisticas } };
+    // versoes antigas salvavam queda automatica de resolucao/sombra no celular (ate 50% de 1x DPR):
+    // restaura a qualidade cheia uma unica vez na migracao
+    if (!s.opcoes?.migradoGraficos) {
+      junto.opcoes.resolucao = 1;
+      junto.opcoes.sombras = true;
+      junto.opcoes.migradoGraficos = true;
+      salvar(junto);
+    }
     return LIVRE ? liberarTudo(junto) : junto;
   } catch {
     return saveNovo();

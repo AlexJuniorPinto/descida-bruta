@@ -27,8 +27,9 @@ import { formatarNumero, formatarTempo, rng } from './util';
 type Estado = 'boot' | 'titulo' | 'menu' | 'carregando' | 'corrida' | 'pausa' | 'resultado';
 
 const ORD = (n: number) => `${n}º`;
-/** limita densidade de pixels para manter 60 fps constantes sem perda visivel de nitidez */
-const LIMITE_DPR = ehToque ? 1.0 : 1.25;
+/** teto de DPR e orcamento de pixels: mantem nitidez Retina no celular (ex.: iPhone 11 a 2x) sem estourar tablets 4K */
+const LIMITE_DPR = ehToque ? 2.0 : 1.5;
+const ORCAMENTO_PIXELS = ehToque ? 1_650_000 : 2_600_000;
 /** lod2 nos dois mantem os segmentos explicitos de rodas/tubos/capacete e corta ~45% dos triangulos de chanfro */
 const DETALHE_BIKE: DetalheModelo = 'lod2';
 const DETALHE_PILOTO: DetalheModelo = 'lod2';
@@ -63,15 +64,15 @@ class Jogo {
   private fpsQuadros = 0;
   /** dicas de contexto ja mostradas nesta sessao (cada uma aparece uma vez) */
   private dicas = new Set<string>();
-  /** media de quadros por segundo na corrida, para baixar a qualidade se precisar */
-  private medidaFps = { tempo: 0, quadros: 0, ajustes: 0 };
+  /** media de quadros por segundo na corrida, para ajuste temporario de resolucao sem salvar queda */
+  private medidaFps = { tempo: 0, quadros: 0 };
+  private escalaDinamica = 1;
+  private ultimaTela = { w: 0, h: 0, pr: 0 };
 
   constructor() {
     const canvas = document.getElementById('jogo') as HTMLCanvasElement;
-    // no celular o antialias custa caro e a densidade alta da tela ja disfarca o serrilhado
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !ehToque, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * this.save.opcoes.resolucao);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    // MSAA nativo e barato em GPUs mobile TBDR (Apple A-series / Adreno / Mali) e elimina o serrilhado nos aros e tubos
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = this.save.opcoes.sombras;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -79,6 +80,7 @@ class Jogo {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new CameraJogo(window.innerWidth / window.innerHeight);
     this.camera2 = new CameraJogo(window.innerWidth / window.innerHeight);
+    this.sincronizarTela(true);
     this.ui.append(this.hud.raiz, this.hud2.raiz);
     this.hud.mostrar(false);
     this.hud2.mostrar(false);
@@ -91,12 +93,13 @@ class Jogo {
       document.addEventListener('gesturestart', (e) => e.preventDefault());
       document.addEventListener('dblclick', (e) => e.preventDefault());
     }
-    window.addEventListener('resize', () => {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * this.save.opcoes.resolucao);
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-      this.camera.cam.aspect = window.innerWidth / window.innerHeight;
-      this.camera.cam.updateProjectionMatrix();
-    });
+    const aoRedimensionar = () => {
+      this.sincronizarTela(true);
+      this.toque?.atualizarEscala();
+    };
+    window.addEventListener('resize', aoRedimensionar);
+    window.addEventListener('orientationchange', () => setTimeout(aoRedimensionar, 120));
+    window.visualViewport?.addEventListener('resize', aoRedimensionar);
     // trocou de janela no meio da descida: pausa em vez de deixar o piloto sozinho
     window.addEventListener('blur', () => {
       if (this.estado === 'corrida' && this.corrida?.fase !== 'fim') this.pausar();
@@ -182,8 +185,32 @@ class Jogo {
     this.renderer.compile(this.cena, this.camera.cam);
   }
 
+  /** calcula DPR consistente entre celulares (ex.: iPhone 11 896x414 @2x -> 2.0 nitido) sem estourar tablets gigantes */
+  private calcularPixelRatio(): number {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const prTeto = Math.min(dpr, LIMITE_DPR, Math.sqrt(ORCAMENTO_PIXELS / (w * h)));
+    const prBase = Math.max(Math.min(dpr, 1.25), prTeto);
+    return Math.max(0.85, prBase * this.save.opcoes.resolucao * this.escalaDinamica);
+  }
+
+  /** sincroniza tamanho e pixelRatio reais do canvas (no iOS Safari a rotacao e a barra de endereco mudam a viewport) */
+  private sincronizarTela(forcar = false) {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const pr = this.calcularPixelRatio();
+    if (!forcar && w === this.ultimaTela.w && h === this.ultimaTela.h && Math.abs(pr - this.ultimaTela.pr) < 0.01) return;
+    this.ultimaTela = { w, h, pr };
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h, false);
+    this.camera.cam.aspect = w / h;
+    this.camera.cam.updateProjectionMatrix();
+  }
+
   // ---------------- laco ----------------
   private quadro() {
+    this.sincronizarTela();
     const dtReal = Math.min(this.relogio.getDelta(), 0.1);
     this.fpsAcum += dtReal;
     this.fpsQuadros++;
@@ -270,31 +297,22 @@ class Jogo {
     this.mundo.cenario.atualizar(dt, cam.position, alvo);
   }
 
-  /** maquina fraca: abaixo de 42 quadros por segundo, baixa a resolucao e depois a sombra */
+  /** ajuste suave e temporario so em queda severa (< 24 fps, preservando 30 fps do Modo Pouca Energia do iOS); nunca salva queda no save */
   private ajustarQualidade(dtReal: number) {
     const f = this.medidaFps;
     f.tempo += dtReal;
     f.quadros++;
-    if (f.tempo < 3) return;
+    if (f.tempo < 5) return;
     const fps = f.quadros / f.tempo;
     f.tempo = 0;
     f.quadros = 0;
-    if (fps >= 42 || f.ajustes >= 3) return;
-    const o = this.save.opcoes;
-    f.ajustes++;
-    if (o.resolucao > 0.75) o.resolucao = 0.75;
-    else if (o.sombras) {
-      o.sombras = false;
-      this.renderer.shadowMap.enabled = false;
-      this.cena.traverse((m) => {
-        const mat = (m as THREE.Mesh).material as THREE.Material | undefined;
-        if (mat) mat.needsUpdate = true;
-      });
-    } else if (o.resolucao > 0.5) o.resolucao = 0.5;
-    else return;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * o.resolucao);
-    salvar(this.save);
-    this.hud.noticia('Qualidade ajustada para manter a fluidez (veja em Opções)');
+    if (fps < 24 && this.escalaDinamica > 0.78) {
+      this.escalaDinamica = Math.max(0.75, +(this.escalaDinamica - 0.12).toFixed(2));
+      this.sincronizarTela(true);
+    } else if (fps >= 52 && this.escalaDinamica < 1) {
+      this.escalaDinamica = Math.min(1, +(this.escalaDinamica + 0.12).toFixed(2));
+      this.sincronizarTela(true);
+    }
   }
 
   private atualizarCorrida(dt: number, dtReal: number) {
@@ -360,16 +378,16 @@ class Jogo {
     };
     const ob = c.pista.caminhos[0].obstaculos.find((o) => o.s0 - j.s > 0 && o.s0 - j.s < 45);
     if (ob && (ob.tipo === 'kicker' || ob.tipo === 'mesa' || ob.tipo === 'drop'))
-      mostra('salto', T('Salto à frente: no ar segure <b>J</b> <b>K</b> <b>L</b> <b>I</b> (combine) e <b>solte antes do chão</b> · <b>A</b>/<b>D</b> giram · <b>W</b>/<b>S</b> dão mortal', 'Salto à frente: no ar segure a <b>cruz de manobras</b> (entre duas pontas faz as duas) e <b>solte antes do chão</b> · o analógico gira e dá mortal'));
-    else if (ob && ob.tipo === 'vala') mostra('vala', T('VALA à frente: chegue rápido (<b>Shift</b> dá sprint) ou caia nela', 'VALA à frente: chegue rápido (empurre o analógico <b>além do aro</b> para o sprint) ou caia nela'), 5);
-    else if (ob && ob.tipo === 'pedras') mostra('pedras', T('Jardim de pedras: segure e solte <b>Espaço</b> para pular por cima', 'Jardim de pedras: segure e solte <b>Pula</b> para passar por cima'), 5);
+      mostra('salto', T('Salto à frente: no ar segure <b>J</b> <b>K</b> <b>L</b> <b>I</b> (combine) e <b>solte antes do chão</b> · <b>A</b>/<b>D</b> giram · <b>W</b>/<b>S</b> dão mortal', 'Salto! No ar segure a <b>cruz</b> e <b>solte antes do chão</b> · analógico gira/mortal'), 5);
+    else if (ob && ob.tipo === 'vala') mostra('vala', T('VALA à frente: chegue rápido (<b>Shift</b> dá sprint) ou caia nela', 'VALA! Empurre o analógico <b>além do aro</b> (sprint) para passar'), 4.5);
+    else if (ob && ob.tipo === 'pedras') mostra('pedras', T('Jardim de pedras: segure e solte <b>Espaço</b> para pular por cima', 'Pedras! Segure e solte <b>Pula</b> para passar por cima'), 4.5);
     for (let i = 1; i < c.pista.caminhos.length; i++) {
       const d = c.pista.caminhos[i].sEntra - j.s;
-      if (d > 0 && d < 70) mostra('atalho', 'ATALHO à frente: trilha estreita, mais curta e com drop. Veja a placa amarela', 5);
+      if (d > 0 && d < 70) mostra('atalho', T('ATALHO à frente: trilha estreita, mais curta e com drop. Veja a placa amarela', 'ATALHO à frente! Veja a placa amarela e freie na entrada'), 4.5);
     }
-    if (j.combo >= 1) mostra('combo', T('Combo aberto! Emende outro salto ou segure <b>L</b> para <b>empinar</b> e manter o combo vivo', 'Combo aberto! Emende outro salto ou segure <b>Can</b> no chão para <b>empinar</b> e manter o combo vivo'), 6);
-    if (j.adrenalina >= 33) mostra('turbo', T('Adrenalina carregada: <b>F</b> solta o turbo · com 2/3 o soco vira chute', 'Adrenalina carregada: <b>Turbo</b> acendeu · com 2/3 o soco vira chute'), 5);
-    if (j.garrafas > 0) mostra('garrafa', T('Garrafa na mão: <b>R</b> arremessa no rival da frente', 'Garrafa na mão: toque <b>Garrafa</b> para jogar no rival da frente'), 4);
+    if (j.combo >= 1) mostra('combo', T('Combo aberto! Emende outro salto ou segure <b>L</b> para <b>empinar</b> e manter o combo vivo', 'Combo aberto! Segure <b>Can</b> no chão para <b>empinar</b> e manter vivo'), 5);
+    if (j.adrenalina >= 33) mostra('turbo', T('Adrenalina carregada: <b>F</b> solta o turbo · com 2/3 o soco vira chute', '<b>Turbo</b> pronto! Com 2/3 o soco vira chute'), 4.5);
+    if (j.garrafas > 0) mostra('garrafa', T('Garrafa na mão: <b>R</b> arremessa no rival da frente', 'Toque em <b>Garrafa</b> para jogar no rival'), 4);
   }
 
   private lento(escala: number, seg: number) {
@@ -622,9 +640,9 @@ class Jogo {
     this.hud.mostrarAjuda(
       T(
         'Segure <b>W</b> para pedalar na contagem: largada perfeita &nbsp;·&nbsp; <b>Espaço</b> pula &nbsp;·&nbsp; no ar <b>J K L I</b> fazem manobra &nbsp;·&nbsp; <b>Q</b>/<b>E</b> socam',
-        'Analógico <b>para cima</b> pedala: comece no fim da contagem para a largada perfeita · <b>Pula</b> no canto · no ar, a <b>cruz</b> faz manobra'
+        'Analógico <b>↑</b> pedala · <b>Pula</b> salta · no ar use a <b>cruz</b>'
       ),
-      9
+      ehToque ? 6 : 9
     );
   }
 
@@ -640,13 +658,17 @@ class Jogo {
     audio.silenciarContinuo();
     audio.ligarMusica(false);
     this.menu.mostrar(
-      `<div class="tela centro"><div class="rotulo">Pausa</div><h1 class="titulo-jogo" style="font-size:96px">Respira</h1>
-      <div class="cartao" style="margin-top:16px;text-align:left;min-width:420px"><div class="rotulo">Desafios</div>${this.corrida!.desafios.map((d) => `<div style="padding:3px 0">${this.save.estrelas.includes(chaveEstrela(this.corrida!.pista.def.id, this.corrida!.config.modo, d.id)) ? '<span class="estrelas">★</span>' : '<span class="estrelas"><span class="apagada">★</span></span>'} ${d.texto} <span style="color:var(--apagado)">(${d.progresso(this.corrida!)})</span></div>`).join('')}</div>
-      <div class="menu">
-        <button class="botao" data-acao="continuar">Continuar</button>
-        <button class="botao" data-acao="reiniciar">Reiniciar corrida</button>
-        <button class="botao" data-acao="controles">Ver controles</button>
-        <button class="botao" data-acao="sair">Sair para o menu</button>
+      `<div class="tela centro"><div class="centro-bloco">
+        <div class="rotulo">Pausa</div><h1 class="titulo-jogo" style="font-size:96px">Respira</h1>
+        <div class="pausa-corpo">
+          <div class="cartao pausa-desafios"><div class="rotulo">Desafios</div>${this.corrida!.desafios.map((d) => `<div style="padding:3px 0">${this.save.estrelas.includes(chaveEstrela(this.corrida!.pista.def.id, this.corrida!.config.modo, d.id)) ? '<span class="estrelas">★</span>' : '<span class="estrelas"><span class="apagada">★</span></span>'} ${d.texto} <span style="color:var(--apagado)">(${d.progresso(this.corrida!)})</span></div>`).join('')}</div>
+          <div class="menu">
+            <button class="botao" data-acao="continuar">Continuar</button>
+            <button class="botao" data-acao="reiniciar">Reiniciar corrida</button>
+            <button class="botao" data-acao="controles">Ver controles</button>
+            <button class="botao" data-acao="sair">Sair para o menu</button>
+          </div>
+        </div>
       </div></div>`,
       {
         continuar: () => this.continuar(),
@@ -782,7 +804,7 @@ class Jogo {
           <div style="color:var(--apagado);margin-top:4px">Tempo ${formatarTempo(tempoJ)} · maior combo ${formatarNumero(j.melhorCombo)} · maior voo ${j.maiorAr.toFixed(1).replace('.', ',')} s · quedas ${j.quedas}</div></div>
         </div>
         <div class="grade-2" style="margin-top:22px;align-items:start">
-          <div class="cartao">${modo === 'relogio' ? '<div class="rotulo">Sozinho contra o tempo</div>' : `<table class="tabela"><tr><th></th><th>Piloto</th><th>Tempo</th><th>Manobras</th><th>Derr.</th></tr>${tabela}</table>`}${extraCarreira}</div>
+          <div class="cartao cartao-tabela">${modo === 'relogio' ? '<div class="rotulo">Sozinho contra o tempo</div>' : `<table class="tabela"><tr><th></th><th>Piloto</th><th>Tempo</th><th>Manobras</th><th>Derr.</th></tr>${tabela}</table>`}${extraCarreira}</div>
           <div><div class="cartao"><div class="rotulo" style="margin-bottom:8px">Prêmios</div><div class="premio">
             ${linhas.map(([n, v]) => `<span>${n}</span><span class="num">R$ ${formatarNumero(v)}</span>`).join('')}
             <span class="total">Total</span><span class="num total">R$ ${formatarNumero(total)}</span></div>
@@ -826,7 +848,7 @@ class Jogo {
         <div class="rotulo">${c.pista.def.nome} · duelo</div><h1 class="titulo-jogo" style="font-size:84px">${vencedor} <span>venceu</span></h1>
         <div class="grade-2" style="margin-top:18px">${linha('Jogador 1', j1, p1)}${linha('Jogador 2', j2, p2)}</div>
         <div class="grade-2" style="margin-top:16px;align-items:start">
-          <div class="cartao"><table class="tabela"><tr><th></th><th>Piloto</th><th>Tempo</th><th>Manobras</th><th>Derr.</th></tr>${tabela}</table></div>
+          <div class="cartao cartao-tabela"><table class="tabela"><tr><th></th><th>Piloto</th><th>Tempo</th><th>Manobras</th><th>Derr.</th></tr>${tabela}</table></div>
           <div class="menu" style="margin-top:0">
             <button class="botao" data-acao="repetir">Revanche</button>
             <button class="botao" data-acao="pistas">Outra pista</button>
@@ -850,10 +872,12 @@ class Jogo {
     this.estado = 'titulo';
     this.menu.mostrar(
       `<div class="tela centro" style="background:radial-gradient(ellipse at center, rgba(5,6,8,0.25), rgba(5,6,8,0.75))">
-        <div class="rotulo" style="font-size:14px;margin-bottom:14px">Downhill sem freio, sem regra e sem amigo</div>
-        <h1 class="titulo-jogo">Descida<br><span>Bruta</span></h1>
-        <div class="menu" style="align-items:center;margin-top:44px">
-          <button class="botao pisca" data-acao="entrar" style="justify-content:center">${T('Aperte Enter', 'Toque para começar')}</button>
+        <div class="centro-bloco">
+          <div class="rotulo" style="font-size:14px;margin-bottom:14px">Downhill sem freio, sem regra e sem amigo</div>
+          <h1 class="titulo-jogo">Descida<br><span>Bruta</span></h1>
+          <div class="menu titulo-entrar">
+            <button class="botao pisca" data-acao="entrar" style="justify-content:center">${T('Aperte Enter', 'Toque para começar')}</button>
+          </div>
         </div>
         <div class="dica-teclas" style="left:0;right:0;text-align:center">${T('Teclado ou controle', 'Toque, teclado ou controle')} · modelos 3D gerados pelo Motor 3D Relacional</div>
       </div>`,
@@ -886,7 +910,15 @@ class Jogo {
     const carreiraTxt = s.carreira ? `Continuar: ${TORNEIOS.find((t) => t.id === s.carreira!.torneio)?.nome}, etapa ${s.carreira.etapa + 1}` : 'Campeonatos com prêmio em dinheiro';
     this.menu.mostrar(
       `<div class="tela">
-        <h1 class="titulo-jogo" style="font-size:96px">Descida<br><span>Bruta</span></h1>${LIVRE ? '<div class="selo ouro versao-livre">Tudo liberado</div>' : ''}
+        <div class="menu-topo">
+          <div>
+            <h1 class="titulo-jogo inline-mobile" style="font-size:96px">Descida<br><span>Bruta</span></h1>${LIVRE ? '<div class="selo ouro versao-livre">Tudo liberado</div>' : ''}
+          </div>
+          <div class="menu-status">
+            <div><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div></div>
+            <div><div class="rotulo">Estrelas</div><div class="estrelas menu-estrelas">★ ${s.estrelas.length} / ${PISTAS.length * 6}</div></div>
+          </div>
+        </div>
         <div class="menu principal">
           <button class="botao" data-acao="carreira">Carreira <small>${carreiraTxt}</small></button>
           <button class="botao" data-acao="rapida">Corrida rápida <small>Uma descida contra cinco</small></button>
@@ -897,7 +929,6 @@ class Jogo {
           <button class="botao" data-acao="recordes">Recordes</button>
           <button class="botao" data-acao="opcoes">Opções</button>
         </div>
-        <div style="position:absolute;top:5vh;right:5vw;text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div><div class="rotulo" style="margin-top:10px">Estrelas</div><div class="estrelas" style="font-size:24px">★ ${s.estrelas.length} / ${PISTAS.length * 6}</div></div>
         <div class="dica-teclas"><b>↑</b><b>↓</b> escolher &nbsp; <b>Enter</b> confirmar &nbsp; <b>Esc</b> voltar</div>
       </div>`,
       {
@@ -931,7 +962,7 @@ class Jogo {
     for (const t of TORNEIOS) acoes[`t_${t.id}`] = () => this.telaTorneio(t);
     this.menu.mostrar(
       `<div class="tela"><div class="rotulo">Carreira</div><h1 class="titulo-jogo" style="font-size:80px">Campeonatos</h1>
-      <div class="menu" style="width:min(620px,92vw)">${itens}</div>
+      <div class="menu" style="width:100%;max-width:620px">${itens}</div>
       <div class="dica-teclas">Pódio no campeonato libera o próximo e novos pilotos · <b>Esc</b> voltar</div></div>`,
       acoes,
       () => this.menuPrincipal(0)
@@ -950,7 +981,7 @@ class Jogo {
       .join('');
     this.menu.mostrar(
       `<div class="tela"><div class="rotulo">Carreira</div><h1 class="titulo-jogo" style="font-size:80px">${t.nome}</h1>
-      <div class="cartao" style="width:min(520px,92vw);margin-top:18px">${etapas}<div style="margin-top:10px;color:var(--apagado)">Pontos por etapa: 10, 8, 6, 4, 2, 1. Prêmio ao campeão: R$ ${formatarNumero(t.premio)}</div></div>
+      <div class="cartao" style="width:100%;max-width:520px;margin-top:18px">${etapas}<div style="margin-top:10px;color:var(--apagado)">Pontos por etapa: 10, 8, 6, 4, 2, 1. Prêmio ao campeão: R$ ${formatarNumero(t.premio)}</div></div>
       <div class="menu">
         <button class="botao" data-acao="correr">${emCurso ? `Correr etapa ${emCurso.etapa + 1}` : 'Começar campeonato'}</button>
         ${emCurso ? '<button class="botao" data-acao="abandonar">Abandonar campeonato</button>' : ''}
@@ -1010,7 +1041,7 @@ class Jogo {
     }).join('');
     this.menu.mostrar(
       `<div class="tela"><div class="rotulo">${modo === 'rapida' ? 'Corrida rápida' : modo === 'duelo' ? 'Duelo · J1: WASD, J K L I, Q E, Espaço · J2: setas, Num 4 5 6 8, Num 1 3, Num 0 (ou 2º controle)' : 'Contra o relógio'}</div><h1 class="titulo-jogo" style="font-size:80px">Escolha a serra</h1>
-      <div class="menu" style="width:min(720px,94vw)">${itens}</div></div>`,
+      <div class="menu" style="width:100%;max-width:720px">${itens}</div></div>`,
       acoes,
       () => this.menuPrincipal(modo === 'rapida' ? 1 : modo === 'duelo' ? 3 : 2)
     );
@@ -1128,14 +1159,14 @@ class Jogo {
     };
     this.menu.mostrar(
       `<div class="tela" style="justify-content:flex-start;overflow:auto">
-        <div style="display:flex;justify-content:space-between;align-items:end;width:min(1100px,92vw)">
+        <div class="garagem-topo">
           <div><div class="rotulo">Garagem</div><h1 class="titulo-jogo" style="font-size:72px">${bike.nome}</h1><div style="color:var(--apagado)">${bike.descricao}</div></div>
           <div style="text-align:right"><div class="rotulo">Saldo</div><div class="dinheiro">R$ ${formatarNumero(s.dinheiro)}</div></div>
         </div>
         <div class="garagem-grade">
           <div><div class="rotulo">Bikes</div><div class="menu" style="margin-top:6px;width:auto">${bikesHtml}</div></div>
           <div><div class="rotulo">Melhorias desta bike</div><div class="menu" style="margin-top:6px;width:auto">${melHtml}
-            <button class="botao" data-acao="piloto" data-esq="pilotoAnt" data-dir="piloto">Piloto: ${jog.nome} <small>◀ ▶ trocar (${pilotos.length} liberados)</small></button></div></div>
+            <button class="botao" data-acao="piloto" data-esq="pilotoAnt" data-dir="piloto">Piloto: ${jog.nome} <small><span class="ajuste-btn" data-lado="esq">◀</span> trocar (${pilotos.length}) <span class="ajuste-btn" data-lado="dir">▶</span></small></button></div></div>
           <div class="cartao">${atr('Velocidade', bike.velocidade + (mel.motor ?? 0) * 0.4)}${atr('Aceleração', bike.aceleracao + (mel.motor ?? 0) * 0.6)}${atr('Controle', bike.controle + (mel.pneus ?? 0) * 0.6)}${atr('Suspensão', bike.suspensao + (mel.suspensao ?? 0) * 0.6)}${atr('Força', bike.forca + (mel.luvas ?? 0) * 0.8)}
             <div style="margin-top:12px;color:var(--apagado);font-size:14px">Dinheiro vem de chegar bem, de manobra encadeada e de derrubar rival. Recorde de pista paga bônus.</div></div>
         </div>
@@ -1148,25 +1179,7 @@ class Jogo {
   }
 
   private comoJogar(voltar: () => void) {
-    this.menu.mostrar(
-      `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
-        <div class="rotulo">Como jogar</div><h1 class="titulo-jogo" style="font-size:72px">Desce, voa, bate</h1>
-        <div class="grade-2" style="margin-top:16px;max-width:1100px">
-          ${ehToque ? `<div class="cartao"><div class="controles">
-            <div class="sec rotulo">No celular, deitado</div>
-            <span>Pedalar · frear · virar</span><span></span><span>analógico: põe o polegar esquerdo em qualquer lugar da metade esquerda</span>
-            <span>Sprint (gasta fôlego)</span><span></span><span>empurre o analógico para cima, além do aro</span>
-            <span>Pular (segure para mais alto)</span><span></span><span><kbd>Pula</kbd>, no canto direito</span>
-            <span>Socar esquerda / direita</span><span></span><span><kbd>Soco esq.</kbd> <kbd>Soco dir.</kbd></span>
-            <span>Turbo · garrafa</span><span></span><span><kbd>Turbo</kbd> <kbd>Garrafa</kbd>, acendem quando dá</span>
-            <div class="sec rotulo">No ar</div>
-            <span>Manobras</span><span></span><span>a cruz: Mão, Pé, Can, Nac. Entre duas pontas faz as duas; no miolo, as quatro</span>
-            <span>Giro 360 · mortal</span><span></span><span>analógico para os lados · para cima ou para baixo</span>
-            <span>Empinar no chão</span><span></span><span><kbd>Can</kbd>, equilibre com o analógico</span>
-            <span>Voo do Condor (adrenalina cheia)</span><span></span><span>miolo da cruz</span>
-            <span>Pausa</span><span></span><span><kbd>❚❚</kbd> no alto</span>
-          </div></div>` : ''}
-          <div class="cartao"><div class="controles">
+    const blocoTeclado = `<div class="controles">
             <div class="sec rotulo">No chão</div>
             <span>Pedalar / frear</span><span></span><span><kbd>W</kbd> <kbd>S</kbd> · RT LT</span>
             <span>Virar</span><span></span><span><kbd>A</kbd> <kbd>D</kbd> · analógico</span>
@@ -1188,8 +1201,26 @@ class Jogo {
             <span>Pular · sprint</span><span></span><span><kbd>Num 0</kbd> · <kbd>Shift dir.</kbd></span>
             <span>Socos · turbo · garrafa</span><span></span><span><kbd>Num 1</kbd> <kbd>Num 3</kbd> · <kbd>Num Enter</kbd> · <kbd>Num ,</kbd></span>
             <span>Manobras · empinar</span><span></span><span><kbd>Num 4</kbd> <kbd>5</kbd> <kbd>6</kbd> <kbd>8</kbd> · <kbd>Num 6</kbd></span>
-          </div></div>
-          <div class="cartao" style="font-size:17px;line-height:1.5">
+          </div>`;
+    this.menu.mostrar(
+      `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
+        <div class="rotulo">Como jogar</div><h1 class="titulo-jogo" style="font-size:72px">Desce, voa, bate</h1>
+        <div class="grade-2" style="margin-top:16px;width:100%;max-width:1100px;align-items:start">
+          ${ehToque ? `<div class="cartao"><div class="controles">
+            <div class="sec rotulo">No celular, deitado</div>
+            <span>Pedalar · frear · virar</span><span></span><span>analógico na metade esquerda</span>
+            <span>Sprint (gasta fôlego)</span><span></span><span>empurre para cima além do aro</span>
+            <span>Pular (segure p/ mais alto)</span><span></span><span><kbd>Pula</kbd> no canto direito</span>
+            <span>Socar esq. / dir.</span><span></span><span><kbd>Soco esq.</kbd> <kbd>Soco dir.</kbd></span>
+            <span>Turbo · garrafa</span><span></span><span><kbd>Turbo</kbd> <kbd>Garrafa</kbd> (acendem quando prontos)</span>
+            <div class="sec rotulo">No ar e manobras</div>
+            <span>Manobras</span><span></span><span>cruz (Mão, Pé, Can, Nac): diagonais combinam duas; miolo faz todas</span>
+            <span>Giro 360 · mortal</span><span></span><span>analógico pros lados · cima/baixo</span>
+            <span>Empinar no chão</span><span></span><span><kbd>Can</kbd> + equilíbrio no analógico</span>
+            <span>Voo do Condor</span><span></span><span>miolo ★ da cruz com adrenalina cheia</span>
+            <span>Pausa</span><span></span><span><kbd>❚❚</kbd> ao lado do mapa</span>
+          </div></div>` : `<div class="cartao">${blocoTeclado}</div>`}
+          <div class="cartao texto-ajuda">
             <div class="rotulo" style="margin-bottom:6px">O que importa</div>
             <p>Segure o botão da manobra para somar pontos e <b>solte antes de tocar o chão</b>, senão você cai. Pouse com a bike reta e com a frente acompanhando a rampa.</p>
             <p>Manobras em sequência, pousando a menos de 3 segundos uma da outra, viram <b>combo</b>: o multiplicador sobe a cada pouso. Repetir a mesma manobra vale menos. <b>Empinar</b> no chão segura o combo vivo entre um salto e outro, se você não perder o equilíbrio.</p>
@@ -1199,6 +1230,7 @@ class Jogo {
             <p>Comece a pedalar no último meio segundo da contagem para a <b>largada perfeita</b>.</p>
           </div>
         </div>
+        ${ehToque ? `<details class="cartao" style="margin-top:12px;width:100%;max-width:1100px"><summary class="rotulo" style="cursor:pointer">Controles de teclado e gamepad</summary><div style="margin-top:10px">${blocoTeclado}</div></details>` : ''}
         <div class="menu"><button class="botao" data-acao="voltar">Voltar</button></div>
       </div>`,
       { voltar },
@@ -1217,11 +1249,11 @@ class Jogo {
     };
     this.menu.mostrar(
       `<div class="tela"><div class="rotulo">Opções</div><h1 class="titulo-jogo" style="font-size:80px">Ajustes</h1>
-      <div class="menu" style="width:min(560px,92vw)">
-        <button class="botao" data-acao="mMais" data-esq="mMenos" data-dir="mMais">Música <small>◀ ${Math.round(o.musica * 100)}% ▶</small></button>
-        <button class="botao" data-acao="eMais" data-esq="eMenos" data-dir="eMais">Efeitos <small>◀ ${Math.round(o.efeitos * 100)}% ▶</small></button>
+      <div class="menu" style="width:100%;max-width:560px">
+        <button class="botao" data-acao="mMais" data-esq="mMenos" data-dir="mMais">Música <small><span class="ajuste-btn" data-lado="esq">◀</span> ${Math.round(o.musica * 100)}% <span class="ajuste-btn" data-lado="dir">▶</span></small></button>
+        <button class="botao" data-acao="eMais" data-esq="eMenos" data-dir="eMais">Efeitos <small><span class="ajuste-btn" data-lado="esq">◀</span> ${Math.round(o.efeitos * 100)}% <span class="ajuste-btn" data-lado="dir">▶</span></small></button>
         <button class="botao" data-acao="sombras">Sombras <small>${o.sombras ? 'Ligadas' : 'Desligadas (mais rápido)'}</small></button>
-        <button class="botao" data-acao="resolucao">Resolução <small>${o.resolucao === 1 ? 'Cheia' : o.resolucao >= 0.75 ? '75%' : '50% (mais rápido)'}</small></button>
+        <button class="botao" data-acao="resolucao">Resolução <small>${o.resolucao >= 0.95 ? 'Alta (nativa)' : o.resolucao >= 0.78 ? 'Média (80%)' : 'Desempenho (65%)'}</small></button>
         <button class="botao" data-acao="nome">Nome do piloto <small>${s.nome}</small></button>
         <button class="botao" data-acao="versao">Versão <small>${LIVRE ? 'Tudo liberado' : 'Normal, a carreira libera'}</small></button>
         <button class="botao" data-acao="apagar">Apagar progresso</button>
@@ -1242,8 +1274,9 @@ class Jogo {
           this.opcoes(2);
         },
         resolucao: () => {
-          o.resolucao = o.resolucao === 1 ? 0.75 : o.resolucao >= 0.75 ? 0.5 : 1;
-          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIMITE_DPR) * o.resolucao);
+          o.resolucao = o.resolucao >= 0.95 ? 0.8 : o.resolucao >= 0.78 ? 0.65 : 1;
+          this.escalaDinamica = 1;
+          this.sincronizarTela(true);
           salvar(s);
           this.opcoes(3);
         },
@@ -1282,8 +1315,8 @@ class Jogo {
     this.menu.mostrar(
       `<div class="tela cheia" style="overflow:auto;justify-content:flex-start">
         <div class="rotulo">Recordes</div><h1 class="titulo-jogo" style="font-size:72px">Sua serra</h1>
-        <div class="grade-2" style="margin-top:16px;max-width:1100px;align-items:start">
-          <div class="cartao"><table class="tabela"><tr><th>Pista</th><th>Melhor tempo</th><th>Manobras</th><th>Estrelas (corrida · relógio)</th></tr>${linhas}</table></div>
+        <div class="grade-2" style="margin-top:16px;width:100%;max-width:1100px;align-items:start">
+          <div class="cartao cartao-tabela"><table class="tabela"><tr><th>Pista</th><th>Melhor tempo</th><th>Manobras</th><th>Estrelas (corrida · relógio)</th></tr>${linhas}</table></div>
           <div class="cartao"><div class="premio">
             <span>Corridas</span><span class="num">${e.corridas}</span>
             <span>Vitórias</span><span class="num">${e.vitorias}</span>

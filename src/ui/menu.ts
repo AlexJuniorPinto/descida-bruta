@@ -29,13 +29,28 @@ export class Menu {
     this.botoes = Array.from(this.raiz.querySelectorAll<HTMLElement>('[data-acao]'));
     this.botoes.forEach((b, i) => {
       b.addEventListener('click', (ev) => {
-        // botao de ajuste (volume, piloto): no toque nao ha seta, entao o terco esquerdo
-        // do botao diminui e o resto aumenta
-        const r = b.getBoundingClientRect();
-        if (b.dataset.esq && ev.clientX < r.left + r.width * 0.35) {
+        // botao de ajuste (volume, piloto): respeita toque direto em ◀ / ▶ ou metade esquerda do valor
+        const alvo = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-lado]');
+        if (alvo?.dataset.lado === 'esq' && b.dataset.esq) {
           audio.menu();
           this.acoes[b.dataset.esq]?.();
-        } else this.acionar(i);
+          return;
+        }
+        if (alvo?.dataset.lado === 'dir' && b.dataset.dir) {
+          audio.menu();
+          this.acoes[b.dataset.dir]?.();
+          return;
+        }
+        if (b.dataset.esq) {
+          const sm = b.querySelector('small');
+          const r = sm ? sm.getBoundingClientRect() : b.getBoundingClientRect();
+          if (ev.clientX < r.left + r.width * 0.5) {
+            audio.menu();
+            this.acoes[b.dataset.esq]?.();
+            return;
+          }
+        }
+        this.acionar(i);
       });
       b.addEventListener('mouseenter', () => this.focar(i, false, false));
     });

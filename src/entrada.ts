@@ -140,7 +140,7 @@ export class Entrada {
       if (Math.abs(to.incl) > Math.abs(incl)) incl = to.incl;
       // o analogico tem meio curso: um pouco para cima ja pedala, mas so freia de verdade
       // puxado, para a mao nao frear sem querer ao virar
-      c.pedalar = c.pedalar || to.incl > 0.3;
+      c.pedalar = c.pedalar || to.incl > 0.22;
       c.frear = c.frear || to.incl < -0.45;
       c.sprint = c.sprint || to.sprint;
       c.pular = c.pular || to.pular;

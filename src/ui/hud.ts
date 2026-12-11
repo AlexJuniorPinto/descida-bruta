@@ -61,6 +61,8 @@ export class Hud {
     this.combo.innerHTML = '<div class="mult"></div><div class="pts"></div><div class="janela"><div></div></div><div class="nomes"></div>';
     this.raiz.append(this.linhas, this.turbo, this.flash, this.pos, this.tempo, vel, this.mapa, this.lista, this.combo, this.manobra, this.grande, this.aviso, this.feed, this.ajuda, this.desafios, this.equilibrio);
     window.addEventListener('resize', () => this.redimensionar());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.redimensionar(), 120));
+    window.visualViewport?.addEventListener('resize', () => this.redimensionar());
     this.redimensionar();
   }
 
@@ -146,17 +148,23 @@ export class Hud {
   atualizar(dt: number, c: Corrida, j = c.jogador) {
     const cls = c.classificacao();
     const pos = cls.indexOf(j) + 1;
-    if (c.config.modo === 'relogio') this.pos.innerHTML = '<small>CONTRA O RELÓGIO</small>';
+    if (c.config.modo === 'relogio') this.pos.innerHTML = `<span class="modo-relogio">${ehToque ? 'RELÓGIO' : 'CONTRA O RELÓGIO'}</span>`;
     else this.pos.innerHTML = `${pos}<sup>º</sup><small>/${c.pilotos.length}</small>`;
     const t = Math.max(0, j.estado === 'chegou' ? j.tempoChegada : c.tempo);
     const falta = Math.max(0, c.pista.sChegada - j.s);
-    this.tempo.innerHTML = `<span class="rotulo">Tempo</span>${formatarTempo(t)}<br><span class="rotulo" style="margin-top:6px">Faltam ${Math.round(falta)} m</span>`;
+    this.tempo.innerHTML = ehToque
+      ? `<span class="tempo-val">${formatarTempo(t)}</span><span class="rotulo tempo-falta">Faltam ${Math.round(falta)} m</span>`
+      : `<span class="rotulo">Tempo</span>${formatarTempo(t)}<br><span class="rotulo" style="margin-top:6px">Faltam ${Math.round(falta)} m</span>`;
     this.velNum.textContent = String(Math.round(j.velocidadeKmh));
     this.bFolego.style.width = `${j.folego}%`;
     this.bAdr.style.width = `${j.adrenalina}%`;
     this.bSaude.style.width = `${Math.max(0, j.saude)}%`;
     this.barraAdr.classList.toggle('cheia', j.adrenalina >= 99);
-    this.garrafas.textContent = j.garrafas > 0 ? `GARRAFAS ${'▮'.repeat(j.garrafas)}${ehToque ? '' : '  [R]'}` : j.adrenalina >= 66 ? 'CHUTE LIBERADO' : '';
+    this.garrafas.textContent = j.garrafas > 0
+      ? `GARRAFA ${'▮'.repeat(j.garrafas)}${ehToque ? '' : '  [R]'}`
+      : j.adrenalina >= 66
+        ? (ehToque ? 'CHUTE OK' : 'CHUTE LIBERADO')
+        : '';
 
     // combo
     if (j.combo > 0) {
@@ -247,7 +255,7 @@ export class Hud {
     const d = el('div', 'pop');
     d.textContent = texto;
     d.style.color = cor;
-    d.style.fontSize = `${tam}px`;
+    d.style.setProperty('--tam', `${tam}px`);
     this.manobra.append(d);
     while (this.manobra.children.length > 3) this.manobra.firstChild?.remove();
     setTimeout(() => d.remove(), 1250);
@@ -258,7 +266,7 @@ export class Hud {
     const d = el('div', 'pop');
     d.textContent = texto;
     d.style.color = cor;
-    d.style.fontSize = `${tam}px`;
+    d.style.setProperty('--tam', `${tam}px`);
     this.grande.append(d);
     setTimeout(() => d.remove(), 1250);
   }
@@ -268,7 +276,7 @@ export class Hud {
     const d = el('div', 'pop');
     d.textContent = texto;
     d.style.color = cor;
-    d.style.fontSize = `${tam}px`;
+    d.style.setProperty('--tam', `${tam}px`);
     this.aviso.append(d);
     setTimeout(() => d.remove(), 1250);
   }
